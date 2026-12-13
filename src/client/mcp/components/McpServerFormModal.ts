@@ -3,7 +3,7 @@ import {
   IconPlayOutlineMedium,
   IconChecklistOutlineMedium,
   IconLoadingOutlineMedium,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   GlobalMcpServerConfig,
   McpTransportType,

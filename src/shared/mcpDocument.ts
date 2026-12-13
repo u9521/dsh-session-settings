@@ -68,14 +68,9 @@ export interface McpImportSkip {
 
 /**
  * The type an entry is written as.
- *
- * `sse` and `http` are distinct in the document but one transport here, so the
- * last observed transport is what gets written back: a server that negotiated
- * SSE is exported as `sse`, not flattened into `http`.
  */
 export function documentTypeOf(server: GlobalMcpServerConfig): McpDocumentType {
-  if (server.transport === 'stdio') return 'stdio'
-  return server.detectedTransport === 'sse' ? 'sse' : 'http'
+  return server.transport === 'stdio' ? 'stdio' : 'http'
 }
 
 /**

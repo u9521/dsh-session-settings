@@ -74,11 +74,28 @@ function hasExplicitChildModel(ctx: Context, agent?: Agent): boolean {
   if (!options?.provider || !options?.model) return false
 
   const inherited = parentRoute(ctx, agent)
-  if (!inherited) return true
+  if (
+    inherited &&
+    options.provider === inherited.provider &&
+    options.model === inherited.model
+  ) {
+    return false
+  }
 
-  return (
-    options.provider !== inherited.provider || options.model !== inherited.model
-  )
+  // Host `subagentModelSelection.defaultRoute()` fills omitted delegation
+  // fields before `agent/created`; treat that fallback as non-explicit so
+  // workspace/session overrides still replace the global default.
+  const hostDefault = ctx.get('subagentModelSelection')?.defaultRoute()
+  if (
+    hostDefault &&
+    options.provider === hostDefault.provider &&
+    options.model === hostDefault.model &&
+    options.reasoningEffort === undefined
+  ) {
+    return false
+  }
+
+  return true
 }
 
 /**
@@ -128,24 +145,6 @@ function applyRoute(agent: Agent, target: SubagentModelTarget): void {
   }
   if (sameSelection(current, target)) return
   agent.model?.select(selection)
-}
-
-/**
- * Whether the global tool layer currently exposes a tool by this name.
- *
- * `schemas()` with no scope is the global layer, which is exactly the set
- * `restrict()` may legally name.
- */
-function hasGlobalTool(
-  tools: { schemas?: () => Array<{ name?: unknown }> },
-  name: string,
-): boolean {
-  if (typeof tools.schemas !== 'function') return false
-  try {
-    return tools.schemas().some((schema) => schema.name === name)
-  } catch {
-    return false
-  }
 }
 
 /** The part of the `agent/pre-step` payload this module reads. */
@@ -218,18 +217,9 @@ export function registerSubagentModelInterceptor(
     if (config.allowAgentSelectModel !== false) return
     // The agent's own scope, not the plugin's: a restriction declared here
     // applies to this child alone and unwinds with its context.
-    const tools = agent.ctx?.get?.('tools') as
-      | {
-          schemas?: () => Array<{ name?: unknown }>
-          restrict?: (filter: { deny: string[] }) => () => void
-        }
-      | undefined
-    if (typeof tools?.restrict !== 'function') return
-    // Naming a tool that is not registered THROWS, so the gate has to ask the
-    // registry first. This is reachable: `list_subagent_models` is only mounted
-    // when the delegation tool instance enables `modelDiscovery`, and a preset
-    // that leaves it off would otherwise fail every agent creation here.
-    if (!hasGlobalTool(tools, 'list_subagent_models')) return
+    // DSH 0.3.0-rc.1 `tools.restrict({ deny })` admits unregistered names.
+    const tools = agent.ctx.get('tools')
+    if (!tools) return
     tools.restrict({ deny: ['list_subagent_models'] })
   })
 

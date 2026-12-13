@@ -5,7 +5,7 @@ import {
   IconLoadingOutlineMedium,
   IconDownloadOutlineMedium,
   IconCodeOutlineMedium,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   type McpSettingsProps,
   type GlobalMcpServerConfig,
@@ -184,7 +184,9 @@ export function McpServersSettingsTab({ t, close: _close }: McpSettingsProps) {
       return
     }
     if (formServer.transport !== 'stdio' && !formServer.url?.trim()) {
-      setFormError(t('mcpServers.form.url') + ' is required for HTTP/SSE')
+      setFormError(
+        t('mcpServers.form.url') + ' is required for Streamable HTTP',
+      )
       return
     }
 
@@ -294,7 +296,9 @@ export function McpServersSettingsTab({ t, close: _close }: McpSettingsProps) {
       return
     }
     if (formServer.transport !== 'stdio' && !formServer.url?.trim()) {
-      setFormError(t('mcpServers.form.url') + ' is required for HTTP/SSE')
+      setFormError(
+        t('mcpServers.form.url') + ' is required for Streamable HTTP',
+      )
       return
     }
 
@@ -454,7 +458,9 @@ export function McpServersSettingsTab({ t, close: _close }: McpSettingsProps) {
       return
     }
     if (formServer.transport !== 'stdio' && !formServer.url?.trim()) {
-      setFormError(t('mcpServers.form.url') + ' is required for HTTP/SSE')
+      setFormError(
+        t('mcpServers.form.url') + ' is required for Streamable HTTP',
+      )
       return
     }
 

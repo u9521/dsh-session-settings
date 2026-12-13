@@ -67,11 +67,7 @@ export interface SettingsLayers {
 
 /** Deployment-wide defaults; the reset target of the global scope. */
 export const DEFAULT_GLOBAL_SETTINGS: SessionSettingsConfig = {
-  subagentModel: {
-    inherit: true,
-    allowAgentSelectModel: true,
-    overrideForkModel: false,
-  },
+  subagentModel: {},
   mcp: { enabledServerIds: [] },
   skills: { disabledModelSkills: [], disabledUserSkills: [] },
   sandbox: { allow: [] },
@@ -106,87 +102,80 @@ export function isSessionCustomized(
   )
 }
 
-/** The effective subagent route and the two delegation switches. */
+/**
+ * The effective subagent route override and delegation switches.
+ *
+ * Global defaults are owned by DSH's own `subagentModelSelection` config, not
+ * by this plugin: an un-overridden workspace or session yields `mode: 'global'`
+ * with `inherit: true` and `allowAgentSelectModel: undefined`, leaving the
+ * host's global default route and allowlist in charge.
+ */
 export function resolveEffectiveSubagentModel(
   layers: SettingsLayers,
 ): SubagentModelConfig {
-  const globalCfg = layers.global?.subagentModel
-  const globalAllow = globalCfg?.allowAgentSelectModel !== false
-  const globalOverrideFork = globalCfg?.overrideForkModel === true
-
-  const globalResult: SubagentModelConfig =
-    globalCfg?.inherit === false && globalCfg?.model
-      ? {
-          mode: 'custom',
-          inherit: false,
-          model: globalCfg.model,
-          allowAgentSelectModel: globalAllow,
-          overrideForkModel: globalOverrideFork,
-        }
-      : {
-          mode: 'custom',
-          inherit: true,
-          allowAgentSelectModel: globalAllow,
-          overrideForkModel: globalOverrideFork,
-        }
+  const globalResult: SubagentModelConfig = {
+    mode: 'global',
+    inherit: true,
+    overrideForkModel: false,
+  }
 
   const wsModel = layers.workspace?.subagentModel
-  const wsAllow =
-    wsModel?.allowAgentSelectModel !== undefined
-      ? wsModel.allowAgentSelectModel
-      : globalAllow
-  const wsOverrideFork =
-    wsModel?.overrideForkModel !== undefined
-      ? wsModel.overrideForkModel
-      : globalOverrideFork
+  const wsAllow = wsModel?.allowAgentSelectModel
+  const wsOverrideFork = wsModel?.overrideForkModel === true
+
+  const withFlags = (
+    base: SubagentModelConfig,
+    allow: boolean | undefined,
+    overrideFork: boolean,
+  ): SubagentModelConfig => ({
+    ...base,
+    ...(allow !== undefined ? { allowAgentSelectModel: allow } : {}),
+    overrideForkModel: overrideFork,
+  })
 
   const workspaceResult: SubagentModelConfig =
-    wsModel?.mode === 'custom' && wsModel.inherit === false && wsModel.model
-      ? {
-          mode: 'custom',
-          inherit: false,
-          model: wsModel.model,
-          allowAgentSelectModel: wsAllow,
-          overrideForkModel: wsOverrideFork,
-        }
-      : wsModel?.mode === 'custom' && wsModel.inherit === true
-        ? {
-            mode: 'custom',
-            inherit: true,
-            allowAgentSelectModel: wsAllow,
-            overrideForkModel: wsOverrideFork,
-          }
-        : {
-            ...globalResult,
-            allowAgentSelectModel: wsAllow,
-            overrideForkModel: wsOverrideFork,
-          }
+    wsModel?.mode === 'custom'
+      ? wsModel.inherit === false && wsModel.model
+        ? withFlags(
+            { mode: 'custom', inherit: false, model: wsModel.model },
+            wsAllow,
+            wsOverrideFork,
+          )
+        : withFlags({ mode: 'custom', inherit: true }, wsAllow, wsOverrideFork)
+      : withFlags(globalResult, wsAllow, wsOverrideFork)
 
   const sModel = layers.session?.subagentModel
   if (sModel) {
-    const withSessionFlags = (
-      base: SubagentModelConfig,
-      allow: boolean,
-      overrideFork: boolean,
-    ): SubagentModelConfig => ({
-      ...base,
-      allowAgentSelectModel:
-        sModel.allowAgentSelectModel !== undefined
-          ? sModel.allowAgentSelectModel
-          : allow,
-      overrideForkModel:
-        sModel.overrideForkModel !== undefined
-          ? sModel.overrideForkModel
-          : overrideFork,
-    })
+    const sessionAllow =
+      sModel.allowAgentSelectModel !== undefined
+        ? sModel.allowAgentSelectModel
+        : undefined
+    const sessionOverrideFork = sModel.overrideForkModel
+
     if (sModel.mode === 'custom') {
-      return withSessionFlags(sModel, wsAllow, wsOverrideFork)
+      const base: SubagentModelConfig =
+        sModel.inherit === false && sModel.model
+          ? { mode: 'custom', inherit: false, model: sModel.model }
+          : { mode: 'custom', inherit: true }
+      return withFlags(
+        base,
+        sessionAllow !== undefined ? sessionAllow : wsAllow,
+        sessionOverrideFork !== undefined
+          ? sessionOverrideFork
+          : wsOverrideFork,
+      )
     }
     if (sModel.mode === 'workspace') {
-      return withSessionFlags(workspaceResult, wsAllow, wsOverrideFork)
+      return withFlags(
+        workspaceResult,
+        sessionAllow !== undefined ? sessionAllow : wsAllow,
+        sessionOverrideFork !== undefined
+          ? sessionOverrideFork
+          : wsOverrideFork,
+      )
     }
     if (sModel.mode === 'global') {
-      return withSessionFlags(globalResult, globalAllow, globalOverrideFork)
+      return withFlags(globalResult, sessionAllow, sessionOverrideFork ?? false)
     }
   }
 

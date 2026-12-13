@@ -4,7 +4,7 @@ import {
   IconEditOutlineMedium,
   IconTrashOutlineMedium,
   IconWarningOutlineMedium,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { GlobalMcpServerConfig } from '../../types/index.ts'
 import { ServerIcon } from '../../components/index.ts'
 import { formatProtocolTitle } from '../../utils/string.ts'
@@ -32,23 +32,9 @@ export function McpServerCard({
   onDelete,
   t,
 }: McpServerCardProps) {
-  const protoLabel =
-    server.transport === 'stdio'
-      ? 'stdio'
-      : server.detectedTransport === 'sse'
-        ? 'SSE'
-        : server.detectedTransport === 'streamable-http'
-          ? 'HTTP'
-          : 'HTTP / SSE'
+  const protoLabel = server.transport === 'stdio' ? 'stdio' : 'HTTP'
 
-  const protoClass =
-    server.transport === 'stdio'
-      ? 'stdio'
-      : server.detectedTransport === 'sse'
-        ? 'sse'
-        : server.detectedTransport === 'streamable-http'
-          ? 'streamable-http'
-          : 'streamable-http'
+  const protoClass = server.transport === 'stdio' ? 'stdio' : 'streamable-http'
 
   return e(
     'div',

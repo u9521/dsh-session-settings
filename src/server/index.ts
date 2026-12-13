@@ -19,7 +19,7 @@ export const name = 'session-settings'
 // applies the Host/Origin fence and browser authentication. Registering these
 // routes on `webServer` directly would bypass that gate, so a profile without
 // the carrier must fail to load this plugin instead of serving them unguarded.
-export const inject = ['connection', 'loader']
+export const inject = ['connection', 'mcpClientHost']
 
 export function apply(ctx: Context): void {
   applyWithStores(ctx)

@@ -1,9 +1,11 @@
 import * as React from 'react'
 import type {
+  ModelCatalogFailure,
+  ModelProviderGroup,
+  OfficialSubagentModelSelectionSnapshot,
+  SessionSettingsConfig,
   SubagentModelConfig,
   SubagentModelMode,
-  ModelProviderGroup,
-  SessionSettingsConfig,
 } from '../../types/index.ts'
 import { effortLabel } from '../../utils/index.ts'
 import {
@@ -18,7 +20,9 @@ export interface SubagentModelSectionProps {
   scope?: 'session' | 'workspace' | 'global'
   modelConfig: SubagentModelConfig
   providers: ModelProviderGroup[]
+  modelFailures?: ModelCatalogFailure[]
   loadingModels?: boolean
+  officialSubagentModelSelection?: OfficialSubagentModelSelectionSnapshot
   currentWorkspaceId?: string
   workspaceSettings?: SessionSettingsConfig
   globalConfig: SessionSettingsConfig
@@ -31,11 +35,167 @@ export interface SubagentModelSectionProps {
   t: (key: string, vars?: Record<string, string | number>) => string
 }
 
+function renderOfficialGlobalView(
+  official: OfficialSubagentModelSelectionSnapshot | undefined,
+  t: (key: string, vars?: Record<string, string | number>) => string,
+): React.ReactElement {
+  const allowedRoutes = official?.allowedRoutes ?? []
+  const defaultRoute = official?.defaultRoute
+
+  return e(
+    'div',
+    { className: 'dsh-view-content-inner' },
+    e(
+      'div',
+      { className: 'dsh-sam-official-card' },
+      e(
+        'div',
+        { className: 'dsh-sam-official-header' },
+        e(
+          'div',
+          { className: 'dsh-sam-official-title-wrap' },
+          e(
+            'div',
+            { className: 'dsh-sam-mode-title' },
+            t('sessionSettings.officialSubagent.title'),
+          ),
+          e(
+            'span',
+            { className: 'dsh-sam-title-badge default' },
+            t('sessionSettings.sourceTabs.readonlyViewOnly'),
+          ),
+        ),
+        e(
+          'div',
+          { className: 'dsh-sam-mode-desc' },
+          t('sessionSettings.officialSubagent.desc'),
+        ),
+      ),
+
+      !official || !official.available
+        ? e(
+            'div',
+            { className: 'dsh-sam-official-alert warning', role: 'note' },
+            t('sessionSettings.officialSubagent.unavailable'),
+          )
+        : e(
+            React.Fragment,
+            null,
+            official.invalidSettingsError
+              ? e(
+                  'div',
+                  { className: 'dsh-sam-official-alert error', role: 'alert' },
+                  e(
+                    'strong',
+                    null,
+                    t('sessionSettings.officialSubagent.invalidSettings'),
+                  ),
+                  e('span', null, official.invalidSettingsError),
+                )
+              : null,
+
+            e(
+              'div',
+              { className: 'dsh-sam-official-rows' },
+              e(
+                'div',
+                { className: 'dsh-sam-official-row' },
+                e(
+                  'span',
+                  { className: 'dsh-sam-official-label' },
+                  t('sessionSettings.officialSubagent.selectionEnabled'),
+                ),
+                e(
+                  'span',
+                  {
+                    className: `dsh-sam-title-badge ${
+                      official.enabled ? 'workspace' : 'default'
+                    }`,
+                  },
+                  official.enabled
+                    ? t('sessionSettings.officialSubagent.enabledOn')
+                    : t('sessionSettings.officialSubagent.enabledOff'),
+                ),
+              ),
+              e(
+                'div',
+                { className: 'dsh-sam-official-row' },
+                e(
+                  'span',
+                  { className: 'dsh-sam-official-label' },
+                  t('sessionSettings.officialSubagent.defaultRoute'),
+                ),
+                defaultRoute
+                  ? e(
+                      'code',
+                      { className: 'dsh-sam-effective-model-value' },
+                      `${defaultRoute.provider} / ${defaultRoute.model}`,
+                    )
+                  : e(
+                      'span',
+                      { className: 'dsh-sam-mode-desc' },
+                      t('sessionSettings.officialSubagent.defaultRouteInherit'),
+                    ),
+              ),
+              e(
+                'div',
+                { className: 'dsh-sam-official-row column' },
+                e(
+                  'div',
+                  { className: 'dsh-sam-official-row-head' },
+                  e(
+                    'span',
+                    { className: 'dsh-sam-official-label' },
+                    t('sessionSettings.officialSubagent.allowedRoutes'),
+                  ),
+                  e(
+                    'span',
+                    { className: 'dsh-sam-title-badge inherit' },
+                    t('sessionSettings.officialSubagent.allowedRoutesCount', {
+                      count: allowedRoutes.length,
+                    }),
+                  ),
+                ),
+                allowedRoutes.length > 0
+                  ? e(
+                      'div',
+                      { className: 'dsh-sam-official-routes' },
+                      allowedRoutes.map((route) =>
+                        e(
+                          'code',
+                          {
+                            key: `${route.provider}/${route.model}`,
+                            className: 'dsh-sam-official-route-chip',
+                          },
+                          `${route.provider} / ${route.model}`,
+                        ),
+                      ),
+                    )
+                  : e(
+                      'span',
+                      { className: 'dsh-sam-mode-desc' },
+                      t('sessionSettings.officialSubagent.noAllowedRoutes'),
+                    ),
+              ),
+            ),
+          ),
+
+      e(
+        'div',
+        { className: 'dsh-sam-official-hint' },
+        t('sessionSettings.officialSubagent.manageHint'),
+      ),
+    ),
+  )
+}
+
 export function SubagentModelSection({
   scope = 'session',
   modelConfig,
   providers,
+  modelFailures = [],
   loadingModels = false,
+  officialSubagentModelSelection,
   currentWorkspaceId,
   workspaceSettings,
   globalConfig,
@@ -47,6 +207,10 @@ export function SubagentModelSection({
   onOverrideForkModelChange,
   t,
 }: SubagentModelSectionProps) {
+  if (scope === 'global') {
+    return renderOfficialGlobalView(officialSubagentModelSelection, t)
+  }
+
   const activeSourceMode = sourceModeFor(
     scope,
     modelConfig,
@@ -333,6 +497,34 @@ export function SubagentModelSection({
       ? e(
           'div',
           { className: 'dsh-sam-fields-panel', style: { marginBottom: 16 } },
+          modelFailures.length > 0
+            ? e(
+                'div',
+                { className: 'dsh-sam-official-alert warning', role: 'note' },
+                e(
+                  'strong',
+                  null,
+                  t('sessionSettings.officialSubagent.catalogFailuresTitle'),
+                ),
+                ...modelFailures.map((failure) =>
+                  e(
+                    'div',
+                    {
+                      key: failure.id,
+                      className: 'dsh-sam-catalog-failure-row',
+                    },
+                    e(
+                      'code',
+                      null,
+                      failure.name && failure.name !== failure.id
+                        ? `${failure.name} (${failure.id})`
+                        : failure.id,
+                    ),
+                    e('span', null, failure.message),
+                  ),
+                ),
+              )
+            : null,
           e(
             'div',
             { className: 'dsh-sam-field-group' },

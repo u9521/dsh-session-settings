@@ -101,29 +101,12 @@ export function normalizeGlobalSettings(
   raw?: Partial<SessionSettingsConfig>,
 ): SessionSettingsConfig {
   if (!raw || typeof raw !== 'object') {
-    return { ...DEFAULT_GLOBAL_SETTINGS }
+    return structuredClone(DEFAULT_GLOBAL_SETTINGS)
   }
 
-  const subagentModel: SubagentModelConfig = {
-    allowAgentSelectModel: raw.subagentModel?.allowAgentSelectModel !== false,
-    overrideForkModel: raw.subagentModel?.overrideForkModel === true,
-  }
-  if (raw.subagentModel && typeof raw.subagentModel === 'object') {
-    if (raw.subagentModel.inherit === true) {
-      subagentModel.inherit = true
-    } else {
-      const modelPayload = raw.subagentModel.model
-      const target = normalizeSubagentModelTarget(modelPayload)
-      if (target) {
-        subagentModel.inherit = false
-        subagentModel.model = target
-      } else {
-        subagentModel.inherit = true
-      }
-    }
-  } else {
-    subagentModel.inherit = true
-  }
+  // Global subagent model settings are owned by DSH's `subagentModelSelection`;
+  // any legacy fields left on disk are ignored rather than re-synthesized.
+  const subagentModel: SubagentModelConfig = {}
 
   const rawMcp = raw.mcp
   const enabledServerIds = Array.isArray(rawMcp?.enabledServerIds)

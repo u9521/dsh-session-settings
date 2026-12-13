@@ -104,11 +104,17 @@ const settingsRecord = z.looseObject({
   sandbox: z.record(z.string(), z.unknown()).optional(),
 })
 
-/** One MCP server record. */
+/**
+ * One MCP server record.
+ *
+ * `transport` stays `z.string()` at the storage boundary so historical records
+ * saved under removed spellings (`sse`, `streamable-http-or-sse`) load cleanly
+ * and surface a clear migration message instead of failing `open()`.
+ */
 const mcpServerRecord = z.looseObject({
   id: z.string(),
   name: z.string(),
-  transport: z.enum(['stdio', 'streamable-http']),
+  transport: z.string(),
 })
 
 /**
@@ -259,7 +265,17 @@ export async function openStores(ctx: Context): Promise<OpenStores> {
   const readMcpServers = (): McpServerStore => {
     const store: McpServerStore = { servers: {} }
     for (const [id, config] of serverTable.entries()) {
-      store.servers[id] = config
+      const detected: string | undefined = config.detectedTransport
+      if (
+        detected !== undefined &&
+        detected !== 'stdio' &&
+        detected !== 'streamable-http'
+      ) {
+        const { detectedTransport: _legacy, ...rest } = config
+        store.servers[id] = rest
+      } else {
+        store.servers[id] = config
+      }
     }
     return store
   }

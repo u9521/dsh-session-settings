@@ -3,13 +3,16 @@ import type {
   ClientPageProps,
   GlobalMcpServerConfig,
   McpProbeResult,
+  ModelCatalogFailure,
   ModelProviderGroup,
+  OfficialSubagentModelSelectionSnapshot,
   SandboxCapabilityInfo,
   SandboxSkippedEntry,
   SessionMcpConfig,
   SessionSandboxConfig,
   SessionSettingsConfig,
   SessionSkillsConfig,
+  SettingsSnapshotResponse,
   SkillItem,
   SkillPolicyFailure,
   SubagentModelConfig,
@@ -506,7 +509,9 @@ export function useSessionSettings(
 /** The catalog data a settings page displays but does not edit. */
 export interface SessionCatalogs {
   providers: ModelProviderGroup[]
+  modelFailures: ModelCatalogFailure[]
   loadingModels: boolean
+  officialSubagentModelSelection?: OfficialSubagentModelSelectionSnapshot
   servers: GlobalMcpServerConfig[]
   reloadServers: () => Promise<void>
   refreshingClientId: string
@@ -539,7 +544,14 @@ export function useSessionCatalogs(
   remoteRef.current = remote
 
   const [providers, setProviders] = React.useState<ModelProviderGroup[]>([])
+  const [modelFailures, setModelFailures] = React.useState<
+    ModelCatalogFailure[]
+  >([])
   const [loadingModels, setLoadingModels] = React.useState<boolean>(false)
+  const [officialSubagentModelSelection, setOfficialSubagentModelSelection] =
+    React.useState<OfficialSubagentModelSelectionSnapshot | undefined>(
+      undefined,
+    )
   const [servers, setServers] = React.useState<GlobalMcpServerConfig[]>([])
   const [skills, setSkills] = React.useState<SkillItem[]>([])
   const [refreshingSkills, setRefreshingSkills] = React.useState<boolean>(false)
@@ -671,13 +683,16 @@ export function useSessionCatalogs(
     let mounted = true
 
     async function loadModels() {
-      const remoteSession = remoteRef.current?.session
-      if (typeof remoteSession?.modelCatalog !== 'function') return
+      const remoteModels = remoteRef.current?.models
+      if (!remoteModels) return
       setLoadingModels(true)
       try {
-        const catalog = await remoteSession.modelCatalog()
+        const catalog = await remoteModels.catalog()
         if (mounted && catalog?.ok && Array.isArray(catalog.value?.groups)) {
           setProviders(catalog.value.groups)
+          setModelFailures(
+            Array.isArray(catalog.value.failures) ? catalog.value.failures : [],
+          )
         }
       } catch {
         // The provider list is display data.
@@ -695,12 +710,7 @@ export function useSessionCatalogs(
           `${API_ENDPOINTS.getSettings}${query ? `?${query}` : ''}`,
         )
         if (!res.ok) return
-        const data = (await res.json()) as {
-          ok?: boolean
-          sandboxCapability?: SandboxCapabilityInfo
-          sandboxSkipped?: SandboxSkippedEntry[]
-          skillsPolicyFailures?: SkillPolicyFailure[]
-        }
+        const data = (await res.json()) as SettingsSnapshotResponse
         if (data?.ok && mounted) {
           setSandboxCapability(data.sandboxCapability)
           setSandboxSkipped(
@@ -711,6 +721,7 @@ export function useSessionCatalogs(
               ? data.skillsPolicyFailures
               : [],
           )
+          setOfficialSubagentModelSelection(data.officialSubagentModelSelection)
         }
       } catch {
         // Capability facts are advisory; a failure leaves the panel enabled.
@@ -735,7 +746,9 @@ export function useSessionCatalogs(
 
   return {
     providers,
+    modelFailures,
     loadingModels,
+    officialSubagentModelSelection,
     servers,
     reloadServers,
     refreshingClientId,

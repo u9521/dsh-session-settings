@@ -127,14 +127,9 @@ export const GLOBAL_MCP_TAB_CSS = `
   background: rgba(59, 130, 246, 0.12);
   color: #3b82f6;
 }
-.dsh-mcp-proto-badge.streamable-http-or-sse,
 .dsh-mcp-proto-badge.streamable-http {
   background: rgba(16, 185, 129, 0.12);
   color: #10b981;
-}
-.dsh-mcp-proto-badge.sse {
-  background: rgba(245, 158, 11, 0.12);
-  color: #f59e0b;
 }
 .dsh-mcp-proto-badge.timeout {
   background: rgba(139, 92, 246, 0.12);

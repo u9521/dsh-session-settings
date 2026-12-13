@@ -25,11 +25,11 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=24.9.0",
-    "dsh": ">=0.2.2-rc.3"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": ">=0.3.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": ">=0.2.2-rc.3"
+    "@deepseek-ai/dsh": ">=0.3.0-rc.1"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh": {
@@ -44,7 +44,11 @@
       "inject": [
         "@deepseek-ai/dsh-client-ui-renderer",
         "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-api-remotes"
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ],
+      "external": [
+        "@deepseek-ai/dsh-client-ui-primitives"
       ],
       "platform": "web"
     }
@@ -65,12 +69,12 @@
     "model"
   ],
   "devDependencies": {
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-client-ui-primitives": "0.2.2-rc.3",
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.1",
     "@eslint/js": "^9.39.5",
     "@types/node": "^26.6.2",
-    "@types/react": "^18.3.1",
-    "@types/react-dom": "^18.3.1",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
     "eslint": "^9.39.5",
     "globals": "^17.13.0",
     "prettier": "^3.9.9",
@@ -90,6 +94,6 @@
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.2.0",
-    "zod": "^4.4.3"
+    "zod": "^4.6.0"
   }
 }

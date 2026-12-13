@@ -3,7 +3,7 @@ import {
   IconCloseOutlineMedium,
   IconCopyOutlineMedium,
   IconCheckOutlineMedium,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WorkspaceInfo } from '../../types/index.ts'
 
 const e = React.createElement

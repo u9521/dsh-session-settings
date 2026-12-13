@@ -1,18 +1,21 @@
 /**
- * Streamable HTTP & SSE transport tester powered by official @modelcontextprotocol/client.
+ * Streamable HTTP transport tester powered by official @modelcontextprotocol/client.
  */
 
 import type { GlobalMcpServerConfig, McpTestResult } from '../../../types.ts'
 import { connectMcpServer } from './connect.ts'
 import { collectDiscovery } from './collect.ts'
 
-/** Test an MCP server over Streamable HTTP or SSE transport */
+/** Test an MCP server over Streamable HTTP transport */
 export async function testHttpConnection(
   server: Partial<GlobalMcpServerConfig>,
 ): Promise<McpTestResult> {
   const urlStr = server.url?.trim()
   if (!urlStr) {
-    return { ok: false, message: 'HTTP/SSE 模式需要填写服务器地址 (url)' }
+    return {
+      ok: false,
+      message: 'Streamable HTTP 模式需要填写服务器地址 (url)',
+    }
   }
 
   try {
@@ -24,8 +27,8 @@ export async function testHttpConnection(
     }
   }
 
-  // Transport selection (including the SSE downgrade) belongs to the shared
-  // connector so every operation reaches a server exactly the same way.
+  // Transport selection belongs to the shared connector so every operation
+  // reaches a server exactly the same way.
   const connected = await connectMcpServer(server)
   if (!connected.ok) return { ok: false, message: connected.message }
 
@@ -61,7 +64,7 @@ export async function testHttpConnection(
   } catch (err: unknown) {
     return {
       ok: false,
-      message: `${session.detectedTransport === 'sse' ? 'SSE' : 'HTTP'} 连接测试失败: ${err instanceof Error ? err.message : String(err)}`,
+      message: `HTTP 连接测试失败: ${err instanceof Error ? err.message : String(err)}`,
     }
   } finally {
     await session.close()

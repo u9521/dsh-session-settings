@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { createPortal } from 'react-dom'
-import { IconSettingsOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconSettingsOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { SessionSettingsViewPage } from '../session/index.ts'
 import {
   LOCALE_NS,

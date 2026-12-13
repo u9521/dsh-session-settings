@@ -2,7 +2,7 @@ import * as React from 'react'
 import {
   IconChecklistOutlineMedium,
   IconRefreshOutlineMedium,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   SessionMcpConfig,
   SessionMcpMode,
@@ -12,8 +12,8 @@ import type {
 import { EmptyState, Badge, ServerIcon } from '../../components/index.ts'
 import { formatProtocolTitle } from '../../utils/string.ts'
 import {
-  isMcpClientUnavailable,
   mcpClientFailureReason,
+  mcpClientIssueKind,
 } from '../../utils/mcpRuntime.ts'
 import { isSourceReadonly, sourceModeFor } from '../../utils/config.ts'
 
@@ -191,21 +191,9 @@ export function SessionMcpSection({
                       : globalActive
 
               const protoLabel =
-                server.transport === 'stdio'
-                  ? 'STDIO'
-                  : server.detectedTransport === 'sse'
-                    ? 'SSE'
-                    : server.detectedTransport === 'streamable-http'
-                      ? 'Streamable HTTP'
-                      : 'HTTP / SSE'
+                server.transport === 'stdio' ? 'STDIO' : 'Streamable HTTP'
               const protoClass =
-                server.transport === 'stdio'
-                  ? 'stdio'
-                  : server.detectedTransport === 'sse'
-                    ? 'sse'
-                    : server.detectedTransport === 'streamable-http'
-                      ? 'streamable-http'
-                      : 'streamable-http'
+                server.transport === 'stdio' ? 'stdio' : 'streamable-http'
 
               const isCustomTools =
                 mcpConfig?.toolsMode?.[server.id] === 'custom'
@@ -213,8 +201,21 @@ export function SessionMcpSection({
                 mcpConfig?.disabledTools?.[server.id] || []
               ).length
 
-              const clientUnavailable =
-                isChecked && isMcpClientUnavailable(server)
+              const clientIssue = isChecked
+                ? mcpClientIssueKind(server)
+                : undefined
+              const clientUnavailable = clientIssue !== undefined
+              const clientTone =
+                clientIssue === 'waiting-authorization' ||
+                clientIssue === 'waiting-credentials'
+                  ? 'warning'
+                  : 'error'
+              const clientStatusLabel =
+                clientIssue === 'waiting-authorization'
+                  ? t('sessionSettings.mcp.clientStatus.waitingAuthorization')
+                  : clientIssue === 'waiting-credentials'
+                    ? t('sessionSettings.mcp.clientStatus.waitingCredentials')
+                    : t('sessionSettings.mcp.clientStatus.failed')
               const isRefreshingClient = refreshingClientId === server.id
               const clientResult = clientRefreshResults?.[server.id]
               const clientMessage =
@@ -233,7 +234,7 @@ export function SessionMcpSection({
                         key: 'client-status',
                         type: 'button',
                         className: `dsh-session-mcp-client-status ${
-                          isRefreshingClient ? 'refreshing' : 'error'
+                          isRefreshingClient ? 'refreshing' : clientTone
                         }`,
                         disabled: isRefreshingClient,
                         title:
@@ -249,7 +250,7 @@ export function SessionMcpSection({
                         : null,
                       isRefreshingClient
                         ? t('sessionSettings.mcp.clientStatus.refreshing')
-                        : t('sessionSettings.mcp.clientStatus.failed'),
+                        : clientStatusLabel,
                     )
                   : null,
                 e(Badge, {
@@ -395,7 +396,7 @@ export function SessionMcpSection({
                   ? e(
                       'p',
                       {
-                        className: 'dsh-session-mcp-client-error',
+                        className: `dsh-session-mcp-client-error ${clientTone}`,
                         title: clientMessage,
                       },
                       clientMessage,

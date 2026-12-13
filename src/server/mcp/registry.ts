@@ -82,13 +82,9 @@ export function normalizeServer(
 
   const rawTransport = incoming.transport
   const transport: McpTransportType | null =
-    rawTransport === 'stdio'
-      ? 'stdio'
-      : rawTransport === 'streamable-http' ||
-          rawTransport === 'streamable-http-or-sse' ||
-          rawTransport === 'sse'
-        ? 'streamable-http'
-        : null
+    rawTransport === 'stdio' || rawTransport === 'streamable-http'
+      ? rawTransport
+      : null
 
   if (!transport) {
     return { error: 'Valid transport (stdio, streamable-http) is required' }
@@ -97,7 +93,7 @@ export function normalizeServer(
     return { error: 'Command is required for stdio transport' }
   }
   if (transport !== 'stdio' && !incoming.url?.trim()) {
-    return { error: 'URL is required for HTTP/SSE transport' }
+    return { error: 'URL is required for Streamable HTTP transport' }
   }
 
   const now = Date.now()
@@ -185,7 +181,13 @@ export function normalizeServer(
     promptDetails: incoming.promptDetails ?? existing?.promptDetails,
     capabilities: incoming.capabilities ?? existing?.capabilities,
     detectedTransport:
-      incoming.detectedTransport ?? existing?.detectedTransport,
+      incoming.detectedTransport === 'stdio' ||
+      incoming.detectedTransport === 'streamable-http'
+        ? incoming.detectedTransport
+        : existing?.detectedTransport === 'stdio' ||
+            existing?.detectedTransport === 'streamable-http'
+          ? existing.detectedTransport
+          : undefined,
     serverInfo: incoming.serverInfo ?? existing?.serverInfo,
     lastTestedAt: incoming.lastTestedAt ?? existing?.lastTestedAt,
     createdAt: existing?.createdAt ?? now,
@@ -286,20 +288,24 @@ function entryToConfig(
 }
 
 /**
- * Map the document's four-value `type` onto this plugin's two transports.
+ * Map the document's `type` onto this plugin's two supported transports.
  *
- * `sse` and `http` are both streamable HTTP here; the distinction is preserved
- * on export through `detectedTransport`, not by a third transport value. `ws`
- * has no client in the Host at all, so it is refused rather than silently
- * downgraded to something it is not.
+ * Only `stdio` and `http` (Streamable HTTP) are supported in DSH 0.3.0-rc.1;
+ * `sse` and `ws` are refused cleanly so the user sees why the entry skipped.
  */
 function transportOf(
   entry: McpDocumentEntry,
 ): { transport: McpTransportType } | { error: string } {
   const stated = entry.type
   if (stated === 'stdio') return { transport: 'stdio' }
-  if (stated === 'sse' || stated === 'http') {
+  if (stated === 'http') {
     return { transport: 'streamable-http' }
+  }
+  if (stated === 'sse') {
+    return {
+      error:
+        'The "sse" transport is not supported; use "http" (Streamable HTTP)',
+    }
   }
   if (stated === 'ws') {
     return { error: 'The "ws" transport is not supported' }
@@ -315,7 +321,7 @@ function transportOf(
     return { transport: 'streamable-http' }
   }
   return {
-    error: 'Entry declares neither "command" (stdio) nor "url" (http/sse)',
+    error: 'Entry declares neither "command" (stdio) nor "url" (http)',
   }
 }
 

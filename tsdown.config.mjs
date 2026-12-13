@@ -17,22 +17,26 @@ const ID = '@local/dsh-session-settings'
 
 /**
  * The DSH platform seed: module-table rows the shell shares with every client
- * bundle, so they must stay `require` calls. This is the verbatim seed of the
- * running 0.2.0 shell's `getStaticModules()` — read it from the shipped
- * `@deepseek-ai/dsh-web-frontend/dist/assets/index-*.js` build, which is the
- * only authoritative source. Do NOT derive it from the `@deepseek-ai/dsh-client-web`
- * package: the installed copy of that name is a stale leftover whose module list
- * differs from the live seed. Kept verbatim rather than trimmed to this plugin's
- * current imports, so the purity gate never rejects a legitimate platform row.
- * Rationale: the seed matches the running shell exactly, so an upgrade is a manual
- * re-read of that bundle rather than a package-version bump.
+ * bundle, so they must stay `require` calls. This combines the 0.3.0-rc.1
+ * shell's static `getStaticModules()` seed from
+ * `@deepseek-ai/dsh-web-frontend/dist/assets/index-*.js` (`@deepseek-ai/cordis`,
+ * `zod`, `@deepseek-ai/dsh-client-store`), `@deepseek-ai/dsh-client-ui-react`'s
+ * `provides` (`react`, `react/jsx-runtime`, `react-dom`, `react-dom/client`,
+ * `@tanstack/react-virtual`), and the dynamic platform plugin packages
+ * (`@deepseek-ai/dsh-client-ui-slots`, `@deepseek-ai/dsh-client-ui-primitives`,
+ * `@deepseek-ai/dsh-client-ui-dockkit`). Kept verbatim rather than trimmed to this
+ * plugin's current imports, so the purity gate never rejects a legitimate
+ * platform row. Rationale: the seed matches the running shell exactly, so an
+ * upgrade is a manual re-read of that bundle rather than a package-version bump.
  */
 const CLIENT_EXTERNALS = [
   'react',
   'react/jsx-runtime',
   'react-dom',
   'react-dom/client',
+  '@tanstack/react-virtual',
   '@deepseek-ai/cordis',
+  'zod',
   '@deepseek-ai/dsh-client-store',
   '@deepseek-ai/dsh-client-ui-slots',
   '@deepseek-ai/dsh-client-ui-primitives',

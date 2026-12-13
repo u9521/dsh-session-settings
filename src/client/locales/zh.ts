@@ -31,7 +31,7 @@ export const zh = {
     switch: {
       allowAgentSelectModel: {
         title: '允许 Agent 选择子代理模型',
-        desc: '覆盖官方的「允许 Agent 为 Subagent 选择模型」选项。开启时 Agent 可自主在支持的模型中选择并使用 list_subagent_models；关闭时使用强制模式，从工具列表剔除 list_subagent_models 与 subagent 的 model 参数。',
+        desc: '覆盖官方的「允许智能体为子智能体选择模型」选项。开启时 Agent 可自主选择模型并使用 list_subagent_models；关闭时使用强制模式，隐藏 list_subagent_models 并强制用配置路由覆盖子代理模型。',
         summaryAuto: 'Agent自选: 开启',
         summaryForced: 'Agent自选: 关闭(强制模式)',
       },
@@ -54,6 +54,23 @@ export const zh = {
     badge: {
       inherit: '继承',
       custom: '自定义',
+    },
+    officialSubagent: {
+      title: '官方全局子智能体配置',
+      desc: '全局子智能体默认模型与可选列表由 DSH 官方配置持有；工作区与会话作用域仍可在此覆盖。',
+      unavailable: '宿主 subagentModelSelection 服务当前未启用。',
+      invalidSettings: '官方配置无效：',
+      selectionEnabled: '允许智能体选择模型',
+      enabledOn: '已启用',
+      enabledOff: '已禁用',
+      defaultRoute: '默认子智能体模型',
+      defaultRouteInherit: '跟随父智能体',
+      allowedRoutes: '允许选择的模型',
+      allowedRoutesCount: '{count} 项',
+      noAllowedRoutes: '未配置',
+      manageHint:
+        '如需修改全局子智能体默认模型，请前往「设置 -> 插件 -> 子智能体（Plugins -> Subagent）」。',
+      catalogFailuresTitle: '部分模型提供方加载失败：',
     },
     preview: {
       effectiveModelTitle: '生效配置预览',
@@ -264,6 +281,8 @@ export const zh = {
       toolsEnabledCount: '已启用 {enabled} / {total}',
       clientStatus: {
         failed: '客户端连接失败',
+        waitingAuthorization: '等待 OAuth 授权',
+        waitingCredentials: '缺少凭据',
         refreshing: '重新挂载中...',
         refreshHint: '点击重新挂载官方 MCP 客户端并立即刷新状态',
       },
@@ -438,7 +457,7 @@ export const zh = {
       expandAdvanced: '展开配置',
       transport: '传输协议',
       transportStdio: 'stdio (本地命令行子进程)',
-      transportHttp: 'HTTP / SSE (远程或本地服务地址)',
+      transportHttp: 'Streamable HTTP (远程或本地服务地址)',
       command: '启动命令 (Command)',
       commandPlaceholder: '如 npx, python, uvx, node',
       args: '命令行参数 (Arguments)',
@@ -474,7 +493,7 @@ export const zh = {
     },
     importModal: {
       title: '导入 MCP 配置',
-      desc: '接受 .mcp.json 文档（顶层 mcpServers 映射，条目按 type 区分 stdio / sse / http）。每一条被拒绝的条目都会连同原因列出。',
+      desc: '接受 .mcp.json 文档（顶层 mcpServers 映射，条目按 type 区分 stdio / http）。每一条被拒绝的条目都会连同原因列出。',
       placeholder:
         '{\n  "mcpServers": {\n    "github": {\n      "type": "stdio",\n      "command": "npx",\n      "args": ["-y", "@modelcontextprotocol/server-github"],\n      "env": {\n        "GITHUB_PERSONAL_ACCESS_TOKEN": "ghp_..."\n      }\n    },\n    "remote": {\n      "type": "http",\n      "url": "https://example.com/mcp"\n    }\n  }\n}',
       confirm: '导入',

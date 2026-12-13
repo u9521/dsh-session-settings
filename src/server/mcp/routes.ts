@@ -227,6 +227,10 @@ export function registerMcpRoutes(
                 state === 'connecting' ||
                 state === 'reconnecting')
             const ok = usable && !status.lastError
+            const connectionError =
+              status.connection && 'lastError' in status.connection
+                ? status.connection.lastError
+                : undefined
 
             remount = {
               id: targetId,
@@ -237,6 +241,7 @@ export function registerMcpRoutes(
                 : starting
                   ? STILL_STARTING
                   : (status.lastError ??
+                    connectionError ??
                     (remounted
                       ? `The rebuilt MCP client is ${state ?? 'not connected'}.`
                       : probe.message)),

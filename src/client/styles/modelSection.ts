@@ -171,4 +171,111 @@ export const MODEL_SECTION_CSS = `
   font-size: 13px;
   font-weight: 500;
 }
+
+/* Official Global Subagent Read-Only Card */
+.dsh-sam-official-card {
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+}
+.dsh-sam-official-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dsh-sam-official-title-wrap {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dsh-sam-official-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dsh-sam-official-row {
+  align-items: center;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 10px 12px;
+}
+.dsh-sam-official-row.column {
+  align-items: stretch;
+  flex-direction: column;
+}
+.dsh-sam-official-row-head {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dsh-sam-official-label {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+.dsh-sam-official-routes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dsh-sam-official-route-chip {
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 4px;
+  color: var(--dsw-alias-label-primary);
+  font-family: monospace;
+  font-size: 12px;
+  padding: 2px 8px;
+}
+.dsh-sam-official-alert {
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  padding: 10px 12px;
+}
+.dsh-sam-official-alert.warning {
+  background: color-mix(
+    in srgb,
+    var(--dsw-alias-state-warning-primary, #d97706) 10%,
+    transparent
+  );
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--dsw-alias-state-warning-primary, #d97706) 35%,
+      transparent
+    );
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-sam-official-alert.error {
+  background: var(--dsw-alias-state-error-secondary);
+  border: 1px solid var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-sam-catalog-failure-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dsh-sam-official-hint {
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  padding-top: 10px;
+}
 `

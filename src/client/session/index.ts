@@ -586,7 +586,10 @@ export function SessionSettingsViewPage(props: ClientPageProps) {
               scope: settings.scope,
               modelConfig,
               providers: catalogs.providers,
+              modelFailures: catalogs.modelFailures,
               loadingModels: catalogs.loadingModels,
+              officialSubagentModelSelection:
+                catalogs.officialSubagentModelSelection,
               currentWorkspaceId,
               workspaceSettings,
               globalConfig,

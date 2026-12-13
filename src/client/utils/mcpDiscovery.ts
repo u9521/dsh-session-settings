@@ -18,7 +18,7 @@ export interface McpDiscovery {
   tools: McpDiscoveredTool[]
   lists: McpPrimitiveLists
   serverInfo?: McpServerInfo
-  detectedTransport?: 'stdio' | 'streamable-http' | 'sse'
+  detectedTransport?: 'stdio' | 'streamable-http'
 }
 
 const EMPTY_LISTS: McpPrimitiveLists = {
@@ -45,7 +45,7 @@ export function discoveryFromResponse(payload: unknown): McpDiscovery {
   const data = (payload ?? {}) as {
     toolDetails?: unknown
     serverInfo?: McpServerInfo
-    detectedTransport?: 'stdio' | 'streamable-http' | 'sse'
+    detectedTransport?: 'stdio' | 'streamable-http'
   }
   return {
     tools: Array.isArray(data.toolDetails)

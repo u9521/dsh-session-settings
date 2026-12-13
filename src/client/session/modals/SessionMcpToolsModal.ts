@@ -66,21 +66,10 @@ export function SessionMcpToolsModal({
 }: SessionMcpToolsModalProps) {
   if (!server) return null
 
-  const protoLabel =
-    server.transport === 'stdio'
-      ? 'STDIO'
-      : server.detectedTransport === 'sse'
-        ? 'SSE'
-        : server.detectedTransport === 'streamable-http'
-          ? 'Streamable HTTP'
-          : 'HTTP / SSE'
+  const protoLabel = server.transport === 'stdio' ? 'STDIO' : 'Streamable HTTP'
 
   const protoVariant =
-    server.transport === 'stdio'
-      ? 'stdio'
-      : server.detectedTransport === 'sse'
-        ? 'sse'
-        : 'streamable-http'
+    server.transport === 'stdio' ? 'stdio' : 'streamable-http'
 
   const title = `${server.name} - ${
     activeTab === 'tools'

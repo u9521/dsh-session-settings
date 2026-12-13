@@ -14,9 +14,7 @@ export type BadgeVariant =
   | 'status-enabled'
   | 'status-disabled'
   | 'stdio'
-  | 'sse'
   | 'streamable-http'
-  | 'streamable-http-or-sse'
   | 'http'
   | 'timeout'
   | 'disabled-tools'
@@ -49,9 +47,7 @@ export function Badge({
     baseClass = 'dsh-skill-badge'
   } else if (
     variant === 'stdio' ||
-    variant === 'sse' ||
     variant === 'streamable-http' ||
-    variant === 'streamable-http-or-sse' ||
     variant === 'http' ||
     variant === 'timeout' ||
     variant === 'disabled-tools' ||

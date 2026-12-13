@@ -1,9 +1,9 @@
-import type { Context, Fiber, Plugin } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
 import type {
   GlobalMcpServerConfig,
-  LoaderService,
-  McpCloseLike,
-  McpConnectionStatusLike,
+  McpClientHostConfig,
+  McpConnectionStatusHandle,
+  McpServerInstance,
   McpServerRuntimeStatus,
   McpServerStore,
   SessionSettingsStore,
@@ -17,7 +17,7 @@ export interface ToolMeta {
 
 /** Outcome of a manual official-client remount, composed into the refresh response. */
 export interface McpRefreshOutcome {
-  /** True when the official client fork was actually remounted (not only torn down). */
+  /** True when the official client instance was actually remounted (not only torn down). */
   remounted: boolean
   /** Runtime status read after the remount. */
   status: McpServerRuntimeStatus
@@ -25,28 +25,9 @@ export interface McpRefreshOutcome {
   durationMs: number
 }
 
-/**
- * The part of the official mcp-client module this plugin reads besides `apply`.
- *
- * `connectionStatusOf` is the authoritative source for a live instance's
- * connection state. Typed structurally because the plugin does not depend on
- * the package: it is resolved through `ctx.loader` at runtime.
- */
-type OfficialMcpClientModule = Plugin & {
-  connectionStatusOf: (fiber: unknown) => ConnectionStatusHandle | undefined
-}
-
-/** Read-and-observe handle over one instance's published connection state. */
-interface ConnectionStatusHandle {
-  current(): McpConnectionStatusLike
-  closure(): McpCloseLike
-}
-
-/** The official module, remembered with its optional status reader. */
-let cachedOfficialModule: OfficialMcpClientModule | null = null
-
-const OFFICIAL_PLUGIN_MISSING =
-  'Official @deepseek-ai/dsh-mcp-client plugin is not available in this Host.'
+const DEFAULT_CLOSE_TIMEOUT_MS = 5000
+const DEFAULT_MAX_INSTRUCTION_BYTES = 32768
+const DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH = 160
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -57,77 +38,19 @@ function delay(ms: number): Promise<void> {
   })
 }
 
-/**
- * Resolve the official @deepseek-ai/dsh-mcp-client Cordis plugin module directly via ctx.loader.
- */
-async function loadOfficialMcpClientPlugin(
-  ctx: Context,
-): Promise<OfficialMcpClientModule | null> {
-  if (cachedOfficialModule) return cachedOfficialModule
-
-  // `inject` lists both `connection` and `loader`, so the Loader is live by the
-  // time any mount path runs.
-  const loader = ctx.get('loader') as LoaderService
-
-  try {
-    const raw = (await loader.import('@deepseek-ai/dsh-mcp-client')) as unknown
-    const mod = loader.unwrapExports(raw) as OfficialMcpClientModule | null
-    if (
-      mod &&
-      (typeof mod === 'function' ||
-        typeof (mod as { apply?: unknown }).apply === 'function')
-    ) {
-      cachedOfficialModule = mod
-      return mod
-    } else {
-      console.warn(
-        '[session-settings] [MCP-LOADER] Imported @deepseek-ai/dsh-mcp-client, but module shape does not match Cordis Plugin:',
-        {
-          rawType: typeof raw,
-          rawKeys:
-            raw && typeof raw === 'object' ? Object.keys(raw) : undefined,
-          modType: typeof mod,
-          modKeys:
-            mod && typeof mod === 'object' ? Object.keys(mod) : undefined,
-        },
-      )
-    }
-  } catch (err: unknown) {
-    const errorObj = err instanceof Error ? err : new Error(String(err))
-    console.warn(
-      '[session-settings] [MCP-LOADER] Failed to import @deepseek-ai/dsh-mcp-client via loader:',
-      {
-        name: errorObj.name,
-        message: errorObj.message,
-        code: (errorObj as { code?: string }).code,
-        stack: errorObj.stack,
-        baseUrl:
-          (ctx as { baseUrl?: string }).baseUrl ??
-          (ctx.root as { baseUrl?: string })?.baseUrl,
-      },
-    )
-  }
-
-  return null
-}
-
 export class McpManager {
   private ctx: Context
   private getMcpStore: () => McpServerStore
   private getSessionSettingsStore?: () => SessionSettingsStore
 
-  /** Map of serverId -> active Cordis Plugin Fork instance of @deepseek-ai/dsh-mcp-client */
-  private officialForks = new Map<string, Fiber>()
+  /** Map of serverId -> active McpServerInstance mounted through ctx.mcpClientHost */
+  private instances = new Map<string, McpServerInstance>()
 
-  /**
-   * serverId -> the official module the live fork was mounted from.
-   *
-   * Kept per mount rather than read from the module-level cache so that status
-   * lookup asks the SAME module instance that created the fiber: a host that
-   * reloads mcp-client would otherwise get its status queried through a stale
-   * module whose fiber table does not contain this fork.
-   */
-  private officialModules = new Map<string, OfficialMcpClientModule>()
+  /** Map of serverId -> resolved status handle once instance.ready settles */
+  private statusHandles = new Map<string, McpConnectionStatusHandle>()
+
+  /** Map of serverId -> disposer for status handle onChange subscription */
+  private statusDetachers = new Map<string, () => void>()
 
   /** Map of publicToolName -> { serverId, rawName } metadata */
   private toolMeta = new Map<string, ToolMeta>()
@@ -139,7 +62,7 @@ export class McpManager {
   private lastErrors = new Map<string, string>()
 
   /**
-   * serverId -> fingerprint of the config the live fork was mounted with.
+   * serverId -> fingerprint of the config the live instance was mounted with.
    *
    * Lets `syncServer()` skip a teardown+remount when nothing that affects the
    * connection actually changed; a settings save used to rebuild every live
@@ -226,28 +149,38 @@ export class McpManager {
   }
 
   /**
-   * The exact config object handed to the official client.
+   * The exact config object handed to `ctx.mcpClientHost`.
    *
-   * The single source for BOTH the fork's config and its fingerprint, so the
-   * two cannot drift: a field added here is automatically part of the identity
-   * that decides whether a remount is needed.
+   * The single source for BOTH the mounted instance's config and its fingerprint,
+   * so the two cannot drift: a field added here is automatically part of the
+   * identity that decides whether a remount is needed.
    */
-  private mountConfigOf(
-    server: GlobalMcpServerConfig,
-  ): Record<string, unknown> {
+  private mountConfigOf(server: GlobalMcpServerConfig): McpClientHostConfig {
+    if (
+      server.transport !== 'stdio' &&
+      server.transport !== 'streamable-http'
+    ) {
+      throw new Error(
+        `Unsupported MCP transport "${String(server.transport)}": SSE is no longer supported; reconfigure as "streamable-http".`,
+      )
+    }
+
     const baseConfig = {
       serverName: server.id,
       toolCallTimeoutMs: server.toolCallTimeoutMs ?? 60000,
+      closeTimeoutMs: DEFAULT_CLOSE_TIMEOUT_MS,
+      expandTemplates: false,
       failOnStartupError: Boolean(server.failOnStartupError),
-      ...(server.maxInstructionBytes !== undefined
-        ? { maxInstructionBytes: server.maxInstructionBytes }
-        : {}),
+      maxInstructionBytes:
+        server.maxInstructionBytes ?? DEFAULT_MAX_INSTRUCTION_BYTES,
       reconnect: {
         enabled: server.reconnect?.enabled ?? true,
         initialDelayMs: server.reconnect?.initialDelayMs ?? 500,
         maxDelayMs: server.reconnect?.maxDelayMs ?? 30000,
         maxAttempts: server.reconnect?.maxAttempts ?? 10,
       },
+      toolLoading: 'eager' as const,
+      catalogDescriptionMaxLength: DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH,
     }
 
     return server.transport === 'stdio'
@@ -288,42 +221,30 @@ export class McpManager {
   }
 
   /**
-   * Mount official @deepseek-ai/dsh-mcp-client plugin instance dynamically in memory.
+   * Mount official `@deepseek-ai/dsh-mcp-client` instance via `ctx.mcpClientHost`.
    */
   public async mountOfficialClient(
     server: GlobalMcpServerConfig,
-    officialPlugin: OfficialMcpClientModule,
     opts: { settleMs?: number } = {},
   ): Promise<boolean> {
     await this.unmountOfficialClient(server.id)
 
-    const officialConfig = this.mountConfigOf(server)
+    const host = this.ctx.get('mcpClientHost')
+    if (!host) {
+      this.recordMountError(
+        server.id,
+        new Error('mcpClientHost service is not available in this Host.'),
+      )
+      return false
+    }
 
     try {
-      // `ctx.plugin()` gives the official client its own fiber under this
-      // plugin's, so the resource registration, the prompt section, and the
-      // serverName reservation are all released by `fork.dispose()`. Ownership
-      // is therefore already per mount; no separate context is needed.
-      const fork = this.ctx.plugin(officialPlugin, officialConfig)
-      this.officialForks.set(server.id, fork)
-      this.officialModules.set(server.id, officialPlugin)
-      this.mountedConfigKeys.set(server.id, this.canonical(officialConfig))
+      const rawConfig = this.mountConfigOf(server)
+      const validatedConfig = host.validate(rawConfig, ['mcp', server.id])
+      const instance = host.mount(validatedConfig)
 
-      // Surface activation errors (invalid config, startup rejection, ...).
-      // NOTE: the official bridge retries plain connection failures internally and
-      // does NOT reject await(), so this only covers activation-time problems.
-      let settled: Promise<void>
-      try {
-        settled = Promise.resolve(fork.await()).then(
-          () => undefined,
-          (err: unknown) => {
-            this.recordMountError(server.id, err)
-          },
-        )
-      } catch (err: unknown) {
-        this.recordMountError(server.id, err)
-        settled = Promise.resolve()
-      }
+      this.instances.set(server.id, instance)
+      this.mountedConfigKeys.set(server.id, this.canonical(rawConfig))
 
       // Index tool names for fast session interception
       if (Array.isArray(server.toolDetails)) {
@@ -336,19 +257,38 @@ export class McpManager {
         this.serverToolMap.set(server.id, names)
       }
 
-      // Manual refresh waits (bounded) for activation, so an activation-time
-      // rejection is already recorded when the caller reads the status. Lazy
-      // mounts pass 0 and stay non-blocking.
-      //
-      // NOTE: activation is not the handshake. fork.await() resolves once the
-      // plugin is applied, which is well before tools/list returns, so the
-      // tool count has to be polled separately — see waitForTools().
+      // Surface activation errors (duplicate serverName with mcp-manager,
+      // invalid config, incomplete prior cleanup, or failOnStartupError: true).
+      const settled = instance.ready.then(
+        (handle) => {
+          if (this.instances.get(server.id) !== instance) return
+          this.statusHandles.set(server.id, handle)
+          this.syncHandleStatus(server.id, handle)
+          const detach = handle.onChange(() => {
+            if (this.instances.get(server.id) !== instance) return
+            this.syncHandleStatus(server.id, handle)
+          })
+          this.statusDetachers.set(server.id, detach)
+        },
+        (err: unknown) => {
+          if (this.instances.get(server.id) !== instance) return
+          this.recordMountError(server.id, err)
+          this.instances.delete(server.id)
+          this.mountedConfigKeys.delete(server.id)
+          this.statusHandles.delete(server.id)
+          const detach = this.statusDetachers.get(server.id)
+          this.statusDetachers.delete(server.id)
+          detach?.()
+          void instance.dispose().catch(() => {})
+        },
+      )
+
       const settleMs = opts.settleMs ?? 0
       if (settleMs > 0) {
         await Promise.race([settled, delay(settleMs)])
       }
 
-      return true
+      return this.instances.has(server.id) && !this.lastErrors.has(server.id)
     } catch (err: unknown) {
       this.recordMountError(server.id, err)
       console.error(
@@ -368,19 +308,30 @@ export class McpManager {
     }
   }
 
+  private syncHandleStatus(
+    serverId: string,
+    handle: McpConnectionStatusHandle,
+  ): void {
+    const current = handle.current()
+    if (current.state === 'connected') {
+      this.lastErrors.delete(serverId)
+    }
+  }
+
   /**
-   * Unmount official mcp-client fork for a server.
+   * Unmount official mcp-client instance for a server.
    *
    * The map entry is removed before awaiting dispose() so `isMounted()` turns
-   * false immediately; awaiting dispose() makes sure the Cordis fiber has
-   * released the `serverName` reservation before a remount reuses it.
-   *
-   * Unmounting also resets the inferred status ("unknown" instead of "failed").
+   * false immediately; awaiting dispose() makes sure the host releases the
+   * `serverName` reservation before a remount reuses it.
    */
   public async unmountOfficialClient(serverId: string): Promise<void> {
-    const fork = this.officialForks.get(serverId)
-    this.officialForks.delete(serverId)
-    this.officialModules.delete(serverId)
+    const instance = this.instances.get(serverId)
+    this.instances.delete(serverId)
+    this.statusHandles.delete(serverId)
+    const detach = this.statusDetachers.get(serverId)
+    this.statusDetachers.delete(serverId)
+    detach?.()
 
     const existingNames = this.serverToolMap.get(serverId)
     if (existingNames) {
@@ -393,34 +344,29 @@ export class McpManager {
     this.lastErrors.delete(serverId)
     this.mountedConfigKeys.delete(serverId)
 
-    if (!fork) return
+    if (!instance) return
     try {
-      await fork.dispose()
+      await instance.dispose()
     } catch (err: unknown) {
       console.warn(
-        `[session-settings] [MCP-UNMOUNT] Error while disposing official mcp-client fork for "${serverId}":`,
+        `[session-settings] [MCP-UNMOUNT] Error while disposing official mcp-client instance for "${serverId}":`,
         err instanceof Error ? err.message : String(err),
       )
     }
   }
 
   /**
-   * True while a non-disposed Cordis fork exists for the server.
-   *
-   * Do NOT use `officialForks.has()` instead: after the official bridge gives up
-   * it unregisters every tool but keeps the fiber alive, so the map entry
-   * survives a permanent failure.
+   * True while a non-disposed instance exists for the server.
    */
   public isMounted(serverId: string): boolean {
-    const fork = this.officialForks.get(serverId)
-    return Boolean(fork && fork.uid !== null)
+    return this.instances.has(serverId)
   }
 
   /**
    * Runtime status of the official client for one server.
    *
-   * Everything about the connection comes from the host's own status cell; this
-   * only adds what the host cannot know, which is whether OUR mount exists.
+   * Everything about the connection comes from the host's own status handle;
+   * this only adds whether our mount exists and any activation error.
    */
   public getServerStatus(serverId: string): McpServerRuntimeStatus {
     const status: McpServerRuntimeStatus = {
@@ -430,47 +376,18 @@ export class McpManager {
     const lastError = this.lastErrors.get(serverId)
     if (lastError) status.lastError = lastError
 
-    // Read through the module that created THIS fork: a host that reloaded
-    // mcp-client would otherwise be asked through a stale module whose fiber
-    // table does not contain it.
-    const connection = this.connectionOf(serverId)
-    if (connection) {
-      status.connection = connection.current()
-      status.cleanup = connection.closure()
+    const handle = this.statusHandles.get(serverId)
+    if (handle) {
+      status.connection = handle.current()
+      status.cleanup = handle.closure()
     }
 
     return status
   }
 
   /**
-   * The official client's status handle for a server's live fork.
-   *
-   * @param serverId - the stored server whose instance is asked about.
-   * @returns the handle, or undefined before the fork exists or before the
-   *   instance published its first state.
-   */
-  private connectionOf(serverId: string): ConnectionStatusHandle | undefined {
-    const module = this.officialModules.get(serverId)
-    const fork = this.officialForks.get(serverId)
-    if (!module || !fork) return undefined
-    return module.connectionStatusOf(fork)
-  }
-
-  /**
    * Tear down and remount the official client for a server, resetting the
-   * bridge's reconnect budget — the only way to recover from "giving up after N
-   * consecutive failed reconnect attempts", and the only way to replace a
-   * streamable-HTTP session id the server has already forgotten (the SDK keeps
-   * that id private, and the Host bridge never calls `terminateSession()`).
-   *
-   * Always rebuilds. The caller is an explicit user action, so there is nothing
-   * left to second-guess: the former `force` flag existed to bypass the
-   * "is this server enabled anywhere?" gate for a draft toggle that had not been
-   * saved yet, and every path that could have needed it now asks for a remount
-   * only from a card that is already enabled. A gate here would silently skip
-   * the rebuild and report the untouched status as if it had run.
-   *
-   * Serialized against in-flight syncs for the same server.
+   * bridge's reconnect budget. Serialized against in-flight syncs for the same server.
    */
   public async refreshServer(
     server: GlobalMcpServerConfig,
@@ -479,7 +396,6 @@ export class McpManager {
     const serverId = server.id
     const startedAt = Date.now()
 
-    // Join any in-flight sync for this server before tearing it down again.
     const inFlight = this.activeSyncs.get(serverId)
     if (inFlight) {
       try {
@@ -491,19 +407,10 @@ export class McpManager {
       this.lastErrors.delete(serverId)
       await this.unmountOfficialClient(serverId)
 
-      let remounted = false
       const liveServer = this.getMcpStore().servers[serverId] ?? server
-      const officialPlugin = await loadOfficialMcpClientPlugin(this.ctx)
-      if (officialPlugin) {
-        remounted = await this.mountOfficialClient(liveServer, officialPlugin, {
-          settleMs: opts.settleMs ?? 0,
-        })
-      } else {
-        this.recordMountError(serverId, new Error(OFFICIAL_PLUGIN_MISSING))
-        console.error(
-          `[session-settings] [MCP-REFRESH] ${OFFICIAL_PLUGIN_MISSING} Skipping remount for "${serverId}".`,
-        )
-      }
+      const remounted = await this.mountOfficialClient(liveServer, {
+        settleMs: opts.settleMs ?? 0,
+      })
 
       return {
         remounted,
@@ -552,26 +459,27 @@ export class McpManager {
   }
 
   /**
-   * Synchronize tool registrations for a single server by mounting/unmounting official client fork.
+   * Synchronize tool registrations for a single server by mounting/unmounting official client instance.
    */
   public async syncServer(server: GlobalMcpServerConfig): Promise<void> {
     if (!server || !server.id) return
 
-    // If server is not needed (neither enabled by default nor in any active session), ensure it is unmounted
     if (!this.isServerNeeded(server.id)) {
       await this.unmountOfficialClient(server.id)
       return
     }
 
-    // A live fork carrying the same connection config is already the desired
-    // state. Tearing it down and reconnecting would drop working tools (and
-    // briefly report zero) for a change that cannot affect the connection.
-    if (
-      this.isMounted(server.id) &&
-      this.mountedConfigKeys.get(server.id) ===
-        this.canonical(this.mountConfigOf(server))
-    ) {
-      return
+    if (this.isMounted(server.id)) {
+      try {
+        if (
+          this.mountedConfigKeys.get(server.id) ===
+          this.canonical(this.mountConfigOf(server))
+        ) {
+          return
+        }
+      } catch {
+        // Unsupported or invalid config falls through to remount & surface error.
+      }
     }
 
     if (this.activeSyncs.has(server.id)) {
@@ -582,25 +490,7 @@ export class McpManager {
       try {
         const store = this.getMcpStore()
         const liveServer = store.servers[server.id] || server
-
-        // Mount official @deepseek-ai/dsh-mcp-client dynamically
-        const officialPlugin = await loadOfficialMcpClientPlugin(this.ctx)
-        if (officialPlugin) {
-          await this.mountOfficialClient(liveServer, officialPlugin)
-        } else {
-          console.error(
-            `[session-settings] [MCP-SYNC] Official @deepseek-ai/dsh-mcp-client plugin not found in DSH environment. Skipping mount for server "${server.name || server.id}" (${server.id}).`,
-            {
-              serverId: server.id,
-              serverName: server.name,
-              transport: server.transport,
-              target:
-                server.transport === 'stdio'
-                  ? `${server.command} ${(server.args || []).join(' ')}`
-                  : server.url,
-            },
-          )
-        }
+        await this.mountOfficialClient(liveServer)
       } catch (err: unknown) {
         console.error(
           `[session-settings] [MCP-SYNC] Sync failed for MCP server "${server.name || server.id}" (${server.id}):`,
@@ -625,14 +515,12 @@ export class McpManager {
     const store = this.getMcpStore()
     const allServers = Object.values(store.servers)
 
-    // Unmount any servers that were deleted from store or are no longer needed
-    for (const serverId of Array.from(this.officialForks.keys())) {
+    for (const serverId of Array.from(this.instances.keys())) {
       if (!store.servers[serverId] || !this.isServerNeeded(serverId)) {
         void this.unmountOfficialClient(serverId).catch(() => {})
       }
     }
 
-    // Sync needed servers
     for (const server of allServers) {
       if (this.isServerNeeded(server.id)) {
         this.syncServer(server).catch(() => {})
@@ -643,21 +531,30 @@ export class McpManager {
   }
 
   /**
-   * Teardown and unmount all official client forks on plugin unload.
+   * Teardown and unmount all official client instances on plugin unload.
    */
   public async dispose(): Promise<void> {
-    const forks = Array.from(this.officialForks.values())
-    this.officialForks.clear()
+    const instances = Array.from(this.instances.values())
+    const detachers = Array.from(this.statusDetachers.values())
+    this.instances.clear()
+    this.statusHandles.clear()
+    this.statusDetachers.clear()
     this.toolMeta.clear()
     this.serverToolMap.clear()
     this.lastErrors.clear()
     this.mountedConfigKeys.clear()
     this.activeSyncs.clear()
 
+    for (const detach of detachers) {
+      try {
+        detach()
+      } catch {}
+    }
+
     await Promise.allSettled(
-      forks.map(async (fork) => {
+      instances.map(async (instance) => {
         try {
-          await fork.dispose()
+          await instance.dispose()
         } catch {}
       }),
     )

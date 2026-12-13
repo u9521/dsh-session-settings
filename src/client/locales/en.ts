@@ -33,7 +33,7 @@ export const en = {
     switch: {
       allowAgentSelectModel: {
         title: 'Allow Agent to Select Subagent Models',
-        desc: 'Overrides the official "Allow Agent to select model for Subagent" option. When enabled, the Agent can autonomously select models and use list_subagent_models; when disabled, forced mode is used, removing list_subagent_models and the model parameter from the subagent tool.',
+        desc: 'Overrides the official "Allow agents to choose models for Subagents" option. When enabled, the Agent can autonomously select models via list_subagent_models; when disabled, forced mode is used, hiding list_subagent_models and overriding any child model route with the configured route.',
         summaryAuto: 'Agent Selection: ON',
         summaryForced: 'Agent Selection: OFF (Forced Mode)',
       },
@@ -56,6 +56,24 @@ export const en = {
     badge: {
       inherit: 'Inherit',
       custom: 'Custom',
+    },
+    officialSubagent: {
+      title: 'Official Global Subagent Config',
+      desc: 'Global subagent model defaults and allowlists are managed by DSH itself. Workspace and session scopes here can still override them.',
+      unavailable:
+        'The host subagentModelSelection service is currently unavailable.',
+      invalidSettings: 'Invalid official settings:',
+      selectionEnabled: 'Allow agents to choose models',
+      enabledOn: 'Enabled',
+      enabledOff: 'Disabled',
+      defaultRoute: 'Default subagent model',
+      defaultRouteInherit: 'Same as parent agent',
+      allowedRoutes: 'Allowed models',
+      allowedRoutesCount: '{count} routes',
+      noAllowedRoutes: 'None configured',
+      manageHint:
+        'To change global subagent model defaults, open Settings -> Plugins -> Subagent.',
+      catalogFailuresTitle: 'Some model providers could not be loaded:',
     },
     preview: {
       effectiveModelTitle: 'Effective Config Preview',
@@ -270,6 +288,8 @@ export const en = {
       toolsEnabledCount: 'Enabled {enabled} / {total}',
       clientStatus: {
         failed: 'Client failed',
+        waitingAuthorization: 'Authorization required',
+        waitingCredentials: 'Credentials required',
         refreshing: 'Remounting...',
         refreshHint:
           'Click to remount the official MCP client and refresh its status now',
@@ -452,7 +472,7 @@ export const en = {
       expandAdvanced: 'Expand Advanced',
       transport: 'Transport',
       transportStdio: 'stdio (Local CLI Subprocess)',
-      transportHttp: 'HTTP / SSE (Remote or Local Service URL)',
+      transportHttp: 'Streamable HTTP (Remote or Local Service URL)',
       command: 'Command',
       commandPlaceholder: 'e.g. npx, python, uvx, node',
       args: 'Arguments',
@@ -491,7 +511,7 @@ export const en = {
     },
     importModal: {
       title: 'Import MCP Config',
-      desc: 'Accepts an .mcp.json document (a top-level mcpServers mapping, each entry discriminated by type: stdio / sse / http). Every rejected entry is listed with its reason.',
+      desc: 'Accepts an .mcp.json document (a top-level mcpServers mapping, each entry discriminated by type: stdio / http). Every rejected entry is listed with its reason.',
       placeholder:
         '{\n  "mcpServers": {\n    "github": {\n      "type": "stdio",\n      "command": "npx",\n      "args": ["-y", "@modelcontextprotocol/server-github"],\n      "env": {\n        "GITHUB_PERSONAL_ACCESS_TOKEN": "ghp_..."\n      }\n    },\n    "remote": {\n      "type": "http",\n      "url": "https://example.com/mcp"\n    }\n  }\n}',
       confirm: 'Import',

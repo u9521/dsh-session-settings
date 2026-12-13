@@ -3,9 +3,9 @@
  *
  * Every operation in this subsystem (probe, resource read, prompt fetch) needs
  * the same thing: open a transport for one configured server, run one call, and
- * close. Transport selection, timeout budgeting, the HTTP-to-SSE fallback, and
- * the stdio stderr diagnostics were previously inlined in the two probe runners;
- * read operations would have been a third copy, so they live here instead.
+ * close. Transport selection, timeout budgeting, and stdio stderr diagnostics
+ * were previously inlined in the two probe runners; read operations would have
+ * been a third copy, so they live here instead.
  *
  * This is deliberately NOT the official bridge: it opens a short-lived
  * connection for the GUI, never registers anything model-visible, and never
@@ -15,7 +15,6 @@
 
 import {
   Client,
-  SSEClientTransport,
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
@@ -24,7 +23,7 @@ import type { GlobalMcpServerConfig } from '../../../types.ts'
 /** A connected client plus the transport it came from. */
 export interface McpSession {
   client: Client
-  detectedTransport: 'stdio' | 'streamable-http' | 'sse'
+  detectedTransport: 'stdio' | 'streamable-http'
   close: () => Promise<void>
   /**
    * Transport-specific failure context captured so far (for stdio, the tail of
@@ -74,22 +73,6 @@ function resolveTimeouts(server: Partial<GlobalMcpServerConfig>): {
 }
 
 /**
- * Whether one stored transport value is the HTTP family.
- *
- * `streamable-http-or-sse` and plain `sse` are legacy on-disk spellings: the
- * live store still contains entries written by an older release. They name the
- * same HTTP family, so they dispatch identically here and the concrete flavour
- * is settled during negotiation. Only a value that is neither stdio nor this
- * family is an unusable configuration.
- */
-function isHttpTransport(transport: unknown): boolean {
-  return (
-    transport === 'streamable-http' ||
-    transport === 'sse' ||
-    transport === 'streamable-http-or-sse'
-  )
-}
-/**
  * Connect to one configured server and hand back a live session.
  *
  * The caller owns the returned session and MUST close it. Every failure path
@@ -109,7 +92,7 @@ export async function connectMcpServer(
   }
 
   if (server.transport === 'stdio') return connectStdio(server, opts)
-  if (isHttpTransport(server.transport)) return connectHttp(server, opts)
+  if (server.transport === 'streamable-http') return connectHttp(server, opts)
 
   return {
     ok: false,
@@ -119,8 +102,7 @@ export async function connectMcpServer(
 
 /** Open one client over a prepared transport, returning the raw error on failure. */
 async function openClient(
-  transport:
-    StreamableHTTPClientTransport | SSEClientTransport | StdioClientTransport,
+  transport: StreamableHTTPClientTransport | StdioClientTransport,
   opts: McpConnectOptions,
 ): Promise<
   { client: Client; error?: undefined } | { client: Client; error: Error }
@@ -167,23 +149,15 @@ function isTimeoutError(err: Error): boolean {
 }
 
 /**
- * Failure that indicates a reachable server answered a Streamable HTTP request
- * incompatibly. Only these justify an SSE downgrade; a network outage or a DNS
- * failure must not be retried as SSE, which would double the wait to report the
- * same unreachability.
+ * Credential-shaped names dropped from inherited parent env.
+ *
+ * Synchronized verbatim with `SENSITIVE_ENV_PATTERN` in
+ * `@deepseek-ai/dsh-subprocess` (`/KEY|PASSWORD|SECRET|TOKEN/i`): copied rather
+ * than imported because `dsh-subprocess` is a host-internal package not listed
+ * in this plugin's dependencies, and probing stdio with the same scrubbing rule
+ * ensures probe results match live `dsh-mcp-client` mounts.
  */
-function looksLikeSseDowngrade(err: Error): boolean {
-  const message = err.message
-  const isNetworkOrTimeout =
-    /fetch failed|ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ETIMEDOUT|ECONNRESET|timeout/i.test(
-      message,
-    )
-  if (isNetworkOrTimeout) return false
-  return /unexpected content|405|text\/event-stream/i.test(message)
-}
-
-/** Credential-shaped and stale `DSH_*` names the subprocess seam drops. */
-const SENSITIVE_ENV_PATTERN = /(?:key|token|secret|password|passwd|credential)/i
+const SENSITIVE_ENV_PATTERN = /KEY|PASSWORD|SECRET|TOKEN/i
 const DSH_ENV_PREFIX = 'DSH_'
 
 /**
@@ -276,7 +250,10 @@ async function connectHttp(
 ): Promise<McpConnectResult> {
   const urlStr = server.url?.trim()
   if (!urlStr) {
-    return { ok: false, message: 'HTTP/SSE 模式需要填写服务器地址 (url)' }
+    return {
+      ok: false,
+      message: 'Streamable HTTP 模式需要填写服务器地址 (url)',
+    }
   }
 
   let parsedUrl: URL
@@ -290,43 +267,6 @@ async function connectHttp(
   }
 
   const headers = server.headers ?? {}
-  const isSsePath = parsedUrl.pathname.includes('/sse')
-
-  const attempt = async (
-    transport: StreamableHTTPClientTransport | SSEClientTransport,
-    kind: 'streamable-http' | 'sse',
-  ): Promise<
-    { ok: true; session: McpSession } | { ok: false; error: Error }
-  > => {
-    const opened = await openClient(transport, opts)
-    if (opened.error) return { ok: false, error: opened.error }
-    const client = opened.client
-    return {
-      ok: true,
-      session: {
-        client,
-        detectedTransport: kind,
-        close: () => client.close().catch(() => {}),
-        diagnostics: () => '',
-      },
-    }
-  }
-
-  const sseTransport = () =>
-    new SSEClientTransport(parsedUrl, { requestInit: { headers } })
-
-  // 1. An explicit SSE path is taken at its word; no downgrade to guess at.
-  if (isSsePath) {
-    const sseResult = await attempt(sseTransport(), 'sse')
-    return sseResult.ok
-      ? sseResult
-      : {
-          ok: false,
-          message: `SSE ${opts.failureLabel}: ${sseResult.error.message}`,
-        }
-  }
-
-  // 2. Default: Streamable HTTP, with retries off so a probe fails fast.
   const httpTransport = new StreamableHTTPClientTransport(parsedUrl, {
     requestInit: { headers },
     reconnectionOptions: {
@@ -336,21 +276,23 @@ async function connectHttp(
       reconnectionDelayGrowFactor: 1,
     },
   })
-  const httpResult = await attempt(httpTransport, 'streamable-http')
-  if (httpResult.ok) return httpResult
 
-  // 3. Downgrade to SSE only for a protocol mismatch on a reachable server.
-  if (!looksLikeSseDowngrade(httpResult.error)) {
+  const opened = await openClient(httpTransport, opts)
+  if (opened.error) {
     return {
       ok: false,
-      message: `HTTP ${opts.failureLabel}: ${httpResult.error.message}`,
+      message: `HTTP ${opts.failureLabel}: ${opened.error.message}`,
     }
   }
 
-  const sseResult = await attempt(sseTransport(), 'sse')
-  if (sseResult.ok) return sseResult
+  const client = opened.client
   return {
-    ok: false,
-    message: `Streamable HTTP 失败 (${httpResult.error.message})，尝试降级 SSE 亦失败: ${sseResult.error.message}`,
+    ok: true,
+    session: {
+      client,
+      detectedTransport: 'streamable-http',
+      close: () => client.close().catch(() => {}),
+      diagnostics: () => '',
+    },
   }
 }

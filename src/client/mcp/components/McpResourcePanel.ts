@@ -3,7 +3,7 @@ import {
   IconCopyOutlineMedium,
   IconLoadingOutlineMedium,
   IconRefreshOutlineMedium,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   McpDiscoveredResource,
   McpDiscoveredResourceTemplate,

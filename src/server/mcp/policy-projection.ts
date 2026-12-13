@@ -358,16 +358,12 @@ export class McpPolicyProjection {
     return `## MCP resource servers\n\nUse list_mcp_resources, list_mcp_resource_templates, or read_mcp_resource with one of these names as the server argument: ${JSON.stringify(names)}.`
   }
 
-  /** Every registered name the agent would otherwise inherit, from the global view. */
+  /** Every registered name the agent would otherwise inherit, from the unscoped root view. */
   private registeredToolNames(): string[] {
     const tools = this.toolsService()
     if (!tools) return []
     try {
-      const schemas = tools.schemas()
-      if (!Array.isArray(schemas)) return []
-      return schemas
-        .map((schema) => schema?.name)
-        .filter((name): name is string => typeof name === 'string')
+      return tools.getAll().map((tool) => tool.name)
     } catch {
       return []
     }

@@ -14,7 +14,7 @@ export interface ModelReasoning {
 /**
  * One model the catalog offers.
  *
- * The host's `ModelCatalogModel` (`@deepseek-ai/dsh-api-session-controller`)
+ * The host's `ModelCatalogModel` (`@deepseek-ai/dsh-api-settings-controller`)
  * carries `badge` besides these fields; this view is field-for-field
  * compatible, and it is the minimum the selection UI reads.
  */
@@ -35,14 +35,12 @@ export interface ModelProviderGroup {
 /**
  * One provider whose catalog could not be read.
  *
- * The host types this as `ModelCatalogFailure` (provider id + message); the
- * previous hand-rolled `unknown[]` discarded the reason, so a partially
- * available catalog could not explain itself.
+ * Aligned with `ModelCatalogFailure` in `@deepseek-ai/dsh-api-settings-controller`.
  */
 export interface ModelCatalogFailure {
-  provider?: string
-  message?: string
-  [key: string]: unknown
+  id: string
+  name?: string
+  message: string
 }
 
 /** The host's `ModelCatalog` value, as the selection UI consumes it. */
@@ -64,13 +62,12 @@ export type ModelCatalogResult =
   | { ok: true; value: ModelCatalog }
   | { ok: false; error: { code?: string; message?: string; details?: unknown } }
 
-export interface ClientRemoteSessionService {
-  modelCatalog?: () => Promise<ModelCatalogResult>
-  [key: string]: unknown
+export interface ClientRemoteModelsService {
+  catalog: () => Promise<ModelCatalogResult>
 }
 
 export interface ClientRemoteServiceRef {
-  session?: ClientRemoteSessionService
+  models?: ClientRemoteModelsService
   [key: string]: unknown
 }
 

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { IconLoadingOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconLoadingOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SkillItem } from '../../types/index.ts'
 import { ModalDialog, Badge } from '../../components/index.ts'
 import { getSkillSourceMeta } from '../../utils/index.ts'

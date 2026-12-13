@@ -175,6 +175,16 @@ export const SESSION_MCP_CSS = `
     transparent
   );
 }
+.dsh-session-mcp-client-status.warning {
+  color: var(--dsw-alias-state-warning-primary, #d97706);
+}
+.dsh-session-mcp-client-status.warning:hover {
+  background: color-mix(
+    in srgb,
+    var(--dsw-alias-state-warning-primary, #d97706) 12%,
+    transparent
+  );
+}
 .dsh-session-mcp-client-status.refreshing {
   color: var(--dsw-alias-label-secondary);
   cursor: progress;
@@ -195,6 +205,9 @@ export const SESSION_MCP_CSS = `
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.dsh-session-mcp-client-error.warning {
+  color: var(--dsw-alias-state-warning-primary, #d97706);
 }
 .dsh-session-mcp-desc {
   color: var(--dsw-alias-label-secondary);

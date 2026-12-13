@@ -213,7 +213,33 @@ export interface SettingsSnapshotResponse {
    * the panel would show a skill as disabled while the agent still sees it.
    */
   skillsPolicyFailures?: SkillPolicyFailure[]
+  /** Read-only snapshot of the host's own `ctx.subagentModelSelection` config. */
+  officialSubagentModelSelection?: OfficialSubagentModelSelectionSnapshot
   error?: string
+}
+
+export interface OfficialSubagentModelRoute {
+  provider: string
+  model: string
+}
+
+/**
+ * Read-only snapshot of DSH's own `ctx.subagentModelSelection` settings.
+ *
+ * Attached by the server so the browser can render the host's global default
+ * route and allowlist without owning a parallel editable copy.
+ */
+export interface OfficialSubagentModelSelectionSnapshot {
+  available: boolean
+  enabled: boolean
+  defaultRoute?: OfficialSubagentModelRoute
+  allowedRoutes?: OfficialSubagentModelRoute[]
+  invalidSettingsError?: string
+}
+
+export interface SubagentModelSelectionService {
+  allowedRoutes(): OfficialSubagentModelRoute[] | undefined
+  defaultRoute(): OfficialSubagentModelRoute | undefined
 }
 
 /** One skill whose per-session policy the registry refused to apply. */
@@ -386,7 +412,7 @@ export interface GlobalMcpServerConfig {
   promptDetails?: McpDiscoveredPrompt[]
   /** Which primitives the server advertised at the last discovery. */
   capabilities?: McpServerCapabilities
-  detectedTransport?: 'stdio' | 'streamable-http' | 'sse'
+  detectedTransport?: 'stdio' | 'streamable-http'
   serverInfo?: McpServerInfo
   lastTestedAt?: number
   createdAt?: number
@@ -406,13 +432,16 @@ export interface GlobalMcpServerConfig {
   promptCount?: number
 }
 
+export type McpAuthorizationReason =
+  'missing' | 'expired' | 'binding' | 'rejected' | 'scope'
+
 /**
  * One connection state the official client publishes for a server.
  *
  * Mirrors `McpConnectionStatus` from `@deepseek-ai/dsh-mcp-client/types`. Copied
  * structurally rather than imported because the client half of this plugin is
  * bundled independently and must not take a value dependency on a host package;
- * the host half reads these values from `connectionStatusOf()` at runtime.
+ * the host half reads these values from `McpConnectionStatusHandle` at runtime.
  */
 export type McpConnectionStatusLike =
   | {
@@ -420,6 +449,11 @@ export type McpConnectionStatusLike =
       readonly result: McpCloseLike
     }
   | { readonly state: 'waiting-credentials'; readonly lastError: string }
+  | {
+      readonly state: 'waiting-authorization'
+      readonly reason: McpAuthorizationReason
+      readonly lastError: string
+    }
   | { readonly state: 'connecting'; readonly attempt: number }
   | {
       readonly state: 'connected'
@@ -447,10 +481,57 @@ export interface McpCloseLike {
   readonly cleanupError?: string
 }
 
+export interface McpConnectionStatusHandle {
+  current(): McpConnectionStatusLike
+  closure(): McpCloseLike
+  onChange(
+    callback: (status: McpConnectionStatusLike) => void | Promise<void>,
+  ): () => void
+}
+
+export interface McpServerInstance {
+  readonly ready: Promise<McpConnectionStatusHandle>
+  dispose(): Promise<McpCloseLike | undefined>
+}
+
+export interface McpClientHostConfigBase {
+  readonly serverName: string
+  readonly toolCallTimeoutMs: number
+  readonly closeTimeoutMs: number
+  readonly expandTemplates: boolean
+  readonly failOnStartupError: boolean
+  readonly maxInstructionBytes?: number
+  readonly reconnect?: McpReconnectConfig
+  readonly toolLoading: 'eager' | 'on-demand'
+  readonly catalogDescriptionMaxLength: number
+}
+
+export interface McpClientHostStdioConfig extends McpClientHostConfigBase {
+  readonly transport: 'stdio'
+  readonly command: string
+  readonly args: string[]
+  readonly env: Record<string, string>
+  readonly cwd: string
+}
+
+export interface McpClientHostHttpConfig extends McpClientHostConfigBase {
+  readonly transport: 'streamable-http'
+  readonly url: string
+  readonly headers: Record<string, string>
+}
+
+export type McpClientHostConfig =
+  McpClientHostStdioConfig | McpClientHostHttpConfig
+
+export interface McpClientHostService {
+  validate(input: unknown, path: readonly string[]): McpClientHostConfig
+  mount(config: McpClientHostConfig): McpServerInstance
+}
+
 /**
- * Live status of the official @deepseek-ai/dsh-mcp-client fork for one server.
+ * Live status of the official @deepseek-ai/dsh-mcp-client instance for one server.
  *
- * Every connection fact here is the host's own: `connectionStatusOf(fiber)`
+ * Every connection fact here is the host's own: `McpConnectionStatusHandle`
  * publishes the state, the attempt counters, and the last failure. Nothing is
  * inferred from a tool count or a mount timestamp.
  */
@@ -597,7 +678,7 @@ export interface McpTestResult {
   capabilities?: McpServerCapabilities
   serverInfo?: McpServerInfo
   supportedVersions?: string[]
-  detectedTransport?: 'stdio' | 'streamable-http' | 'sse'
+  detectedTransport?: 'stdio' | 'streamable-http'
   count?: number
 }
 
@@ -643,7 +724,7 @@ export interface McpCachedView {
   capabilities?: McpServerCapabilities
   disabledTools?: string[]
   serverInfo?: McpServerInfo
-  detectedTransport?: 'stdio' | 'streamable-http' | 'sse'
+  detectedTransport?: 'stdio' | 'streamable-http'
 }
 
 /**
@@ -1041,32 +1122,27 @@ export interface StorageDomainFacility {
   open(spec: StorageDomainSpec): Promise<StorageDomain>
 }
 
-export interface LoaderEntry {
-  id?: string
-  name?: string
-  target?: string
+export interface WorkspaceRecordLike {
+  readonly id?: string
+  readonly sessionIds?: readonly string[]
 }
 
-export interface LoaderService {
-  entries?: Map<string, LoaderEntry>
-  locate(fiber?: unknown): string | undefined
-  /** Import one plugin module by specifier, resolved against the profile. */
-  import(name: string): Promise<unknown>
-  /** Normalize an ESM/CJS/default export shape into the plugin value. */
-  unwrapExports(exports: unknown): unknown
+export interface WorkspaceRegistryService {
+  list(): readonly WorkspaceRecordLike[]
+  resolveByPath(path: string): Promise<WorkspaceRecordLike | undefined>
 }
 
 // --------------------------------------------------------------------------
 // DSH Tools and Execution Pipeline Types
 // --------------------------------------------------------------------------
 
-export interface ToolSchema {
-  name: string
-  description?: string
-  parameters?: Record<string, unknown>
+export interface ToolDefinitionLike {
+  readonly name: string
+  readonly description?: string
+  readonly parameters?: Record<string, unknown>
 }
 
-/** Per-scope filter over global tools; restrictions intersect. */
+/** Per-scope filter over inherited tools; restrictions intersect. */
 export interface ToolRestriction {
   allow?: readonly string[]
   deny?: readonly string[]
@@ -1081,12 +1157,13 @@ export type ToolGuardFn = (exec: ToolExecution) => string | undefined
 /**
  * Minimal view of `ctx.tools` this plugin consumes.
  *
- * `schemas()` is the presentation-agnostic, restriction-aware view: called with
- * no scope it yields the global layer, which is exactly the set of names a
- * per-agent `restrict()` may legally name.
+ * Aligns with `@deepseek-ai/dsh-tools` 0.3.0-rc.1: `get` and `getAll` replace
+ * the removed `schemas` method, and `restrict({ deny })` admits names that are
+ * not currently registered.
  */
 export interface ToolsService {
-  schemas(scope?: unknown): ToolSchema[]
+  get(name: string, scope?: unknown): ToolDefinitionLike | undefined
+  getAll(scope?: unknown): readonly ToolDefinitionLike[]
   restrict(filter: ToolRestriction): () => void
   guard(guard: ToolGuardFn): () => void
 }
@@ -1197,7 +1274,9 @@ declare module '@deepseek-ai/cordis' {
     sessions?: SessionsService
     sessionPersistence?: SessionPersistenceService
     agentPresets?: AgentPresetsService
-    loader?: LoaderService
+    workspaceRegistry?: WorkspaceRegistryService
+    mcpClientHost?: McpClientHostService
+    subagentModelSelection?: SubagentModelSelectionService
     webServer?: WebServer
     /**
      * The official browser-connection carrier. Its `fetch.register` puts a route

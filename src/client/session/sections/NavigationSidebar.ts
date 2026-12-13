@@ -4,7 +4,7 @@ import {
   IconCodeOutlineMedium,
   IconShieldOutlineMedium,
   IconSkillOutlineMedium,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   NavSection,
   SubagentModelConfig,

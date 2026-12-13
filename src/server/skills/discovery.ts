@@ -55,11 +55,11 @@ async function resolvePresetId(
 ): Promise<string | undefined> {
   if (!sessionId) return undefined
 
-  const live = ctx.get('sessions')?.get?.(sessionId)
+  const live = ctx.get('sessions')?.get(sessionId)
   if (live?.header?.agentPreset) return live.header.agentPreset
 
   const persistence = ctx.get('sessionPersistence')
-  if (typeof persistence?.stat === 'function') {
+  if (persistence) {
     try {
       return (await persistence.stat(sessionId))?.header?.agentPreset
     } catch {
@@ -87,7 +87,7 @@ async function resolveScopes(
   sessionId?: string,
 ): Promise<{ scopes: unknown[]; release: () => Promise<void> }> {
   const liveAgent = sessionId
-    ? (ctx.get('agents')?.get?.(sessionId) as Agent | undefined)
+    ? (ctx.get('agents')?.get(sessionId) as Agent | undefined)
     : undefined
   if (liveAgent) return { scopes: [liveAgent], release: async () => {} }
 
@@ -168,7 +168,7 @@ export async function getAvailableSkills(
   try {
     for (const scope of scopes) {
       const registry = skillRegistryFor(ctx, scope)
-      if (typeof registry?.list !== 'function') continue
+      if (!registry) continue
       try {
         const list = await registry.list({ cwd, scope })
         for (const skill of list ?? []) {
@@ -216,7 +216,7 @@ export async function getSkillDetail(
   try {
     for (const scope of scopes) {
       const registry = skillRegistryFor(ctx, scope)
-      if (typeof registry?.get !== 'function') continue
+      if (!registry) continue
       try {
         const skill: SkillDefinition | undefined = await registry.get(name, {
           cwd,

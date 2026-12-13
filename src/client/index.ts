@@ -15,7 +15,7 @@ export const inject = [
   'sessions',
   'workspaces',
   'remote',
-  'remote.session',
+  'remote.models',
 ]
 
 interface ClientSlotsService {

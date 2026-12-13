@@ -275,10 +275,7 @@ export class SandboxInterceptor {
 
   /** The live Session with this id, from the host's own registry. */
   private sessionById(sessionId: string): Session | undefined {
-    return (
-      this.ctx.get('sessions') as
-        { get?: (id: string) => Session | undefined } | undefined
-    )?.get?.(sessionId)
+    return this.ctx.get('sessions')?.get(sessionId)
   }
 
   /** Configured entries dropped at the last installation for one session. */
@@ -304,9 +301,8 @@ export class SandboxInterceptor {
    * `resolve()`, which is the key the host registers against.
    */
   private async applyToLiveSessions(): Promise<void> {
-    const sessions = this.ctx.get('sessions') as
-      { list?: () => Session[] } | undefined
-    if (typeof sessions?.list !== 'function') return
+    const sessions = this.ctx.get('sessions')
+    if (!sessions) return
     for (const session of sessions.list()) {
       const workspaceRoot = session.header.cwd ?? process.cwd()
       try {

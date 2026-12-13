@@ -1,6 +1,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import {
   type ConnectionService,
+  type OfficialSubagentModelRoute,
+  type OfficialSubagentModelSelectionSnapshot,
   type SandboxCapabilityInfo,
   type SandboxSkippedEntry,
   type SessionSettingsConfig,
@@ -56,6 +58,47 @@ function emptyWorkspaceConfig(): SessionSettingsConfig {
     mcp: { mode: 'global' },
     skills: { mode: 'global' },
     sandbox: { mode: 'global' },
+  }
+}
+
+/** Read-only snapshot of DSH's `ctx.subagentModelSelection` config. */
+function readOfficialSubagentModelSelection(
+  ctx: Context,
+): OfficialSubagentModelSelectionSnapshot {
+  const service = ctx.get('subagentModelSelection')
+  if (!service) {
+    return { available: false, enabled: false }
+  }
+
+  let defaultRoute: OfficialSubagentModelRoute | undefined
+  try {
+    defaultRoute = service.defaultRoute()
+  } catch {
+    defaultRoute = undefined
+  }
+
+  try {
+    const allowedRoutes = service.allowedRoutes()
+    if (allowedRoutes === undefined) {
+      return {
+        available: true,
+        enabled: false,
+        ...(defaultRoute ? { defaultRoute } : {}),
+      }
+    }
+    return {
+      available: true,
+      enabled: true,
+      ...(defaultRoute ? { defaultRoute } : {}),
+      allowedRoutes,
+    }
+  } catch (err: unknown) {
+    return {
+      available: true,
+      enabled: true,
+      ...(defaultRoute ? { defaultRoute } : {}),
+      invalidSettingsError: err instanceof Error ? err.message : String(err),
+    }
   }
 }
 
@@ -117,6 +160,8 @@ export function registerSessionSettingsRoutes(
             ...(skillsPolicyFailures
               ? { skillsPolicyFailures: skillsPolicyFailures(querySessionId) }
               : {}),
+            officialSubagentModelSelection:
+              readOfficialSubagentModelSelection(ctx),
           }
           return jsonResponse(body)
         } catch (err: unknown) {
@@ -316,6 +361,7 @@ export function registerSessionSettingsRoutes(
       sessionConfig: sessionEntry ?? incomingConfig,
       workspaceConfig: workspaceEntry ?? emptyWorkspaceConfig(),
       globalConfig: sessionSettingsStore.globalConfig,
+      officialSubagentModelSelection: readOfficialSubagentModelSelection(ctx),
     }
     return jsonResponse(body)
   }

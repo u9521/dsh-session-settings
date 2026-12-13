@@ -85,7 +85,7 @@ export class SkillPolicyProjection {
   /** Recompute and re-install one agent's shadows. */
   private async refresh(agent: Agent, force = false): Promise<void> {
     const skills = agent.ctx.get('skills') as SkillsService | undefined
-    if (!skills || typeof skills.register !== 'function') return
+    if (!skills) return
 
     const sessionId = resolveAgentSessionId(agent, this.ctx)
     const workspaceId = await resolveWorkspaceForSession(this.ctx, sessionId)
@@ -202,7 +202,7 @@ export class SkillPolicyProjection {
     name: string,
   ): Promise<SkillDefinition | undefined> {
     const registry = this.ctx.get('skills') as SkillsService | undefined
-    if (typeof registry?.get !== 'function') return undefined
+    if (!registry) return undefined
     const cwd = agent.session?.header?.cwd
     try {
       return await registry.get(name, { cwd, scope: agent })

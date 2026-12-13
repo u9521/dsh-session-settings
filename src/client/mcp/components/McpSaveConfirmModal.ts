@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { IconWarningOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconWarningOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { GlobalMcpServerConfig } from '../../types/index.ts'
 import { ModalDialog } from '../../components/index.ts'
 

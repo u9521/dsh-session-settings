@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { IconSearchOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconSearchOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 const e = React.createElement
 

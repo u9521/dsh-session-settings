@@ -6,8 +6,8 @@
 
 | 包 | 用途 | 变更风险 |
 | :--- | :--- | :--- |
-| `@deepseek-ai/cordis` | `Context`、`Fiber`、插件生命周期 | 结构性变更会让两半都编译失败 |
-| `@deepseek-ai/dsh-client-ui-primitives` | 图标与基础组件（19 个图标） | **版本必须跟 shell 的实际 seed 走**，见 [构建与发布](../../../architecture/build.md) |
+| `@deepseek-ai/cordis` | `Context`、`Fiber`、插件生命周期（`~4.2.0`） | 结构性变更会让两半都编译失败 |
+| `@deepseek-ai/dsh-client-ui-primitives/client` | 图标与基础组件（19 个图标，`0.3.0-rc.1`） | **版本必须跟 shell 的实际 seed 走**，见 [构建与发布](../../../architecture/build.md) |
 
 两者都是 devDependencies：产物不依赖它们，运行时由宿主提供。
 
@@ -16,28 +16,25 @@
 | 服务 | 成员 | 用途 |
 | :--- | :--- | :--- |
 | `connection` | `fetch.register` | 所有 HTTP 路由；带 Host/Origin 与鉴权闸门 |
-| `loader` | `import`、`unwrapExports` | 动态装载官方 `dsh-mcp-client` |
+| `mcpClientHost` | `validate`、`mount` | 挂载官方 MCP 客户端，返回 `McpServerInstance` 与 `McpConnectionStatusHandle` |
 | `storageDomain` | 领域打开与 schema 校验 | `$DSH_HOME/storages` 下的持久化 |
 | `sandboxPolicy` | `registerWritableRoot`、`overrideOf`、`defaultMode` | 会话额外可写目录 + 当前模式 |
-| `systemPrompt` | `context`、`getContextOrder` | 追加运行期上下文条目 |
-| `tools` | `schemas`、`restrict`、`guard` | 工具可见性与调用闸门 |
-| `skills` | `register`、`snapshot` | 按会话启停技能 |
+| `subagentModelSelection` | `allowedRoutes`、`defaultRoute` | 只读官方全局子代理配置快照与默认路由比对 |
+| `systemPrompt` | `context`、`getContextOrder`、`section` | 追加运行期上下文条目与按名阴影 MCP 段 |
+| `tools` | `getAll`、`restrict`、`guard` | 工具枚举、可见性限制与调用闸门 |
+| `skills` | `register`、`get`、`list`、`snapshot` | 按会话启停技能 |
 | `agents` | `get` | 从会话 id 取活 Agent |
 | `agentPresets` | `acquireScope`、`serviceFor` | 读预设作用域内的技能注册表 |
 | `sessions` | `list`、`get` | 枚举活会话以重装授权 |
 | `sessionPersistence` | `stat` | 会话体积与持久化状态 |
-| `workspaceRegistry` | 工作区解析 | 设置阶梯的 workspace 层 |
+| `workspaceRegistry` | `list`、`resolveByPath` | 设置阶梯的 workspace 层 |
 | `locale` | `register`、`bind` | 中英文文案 |
-| `slots` | `register` | 浏览器侧插槽 |
-| `remote` | `session` | 客户端远程调用 |
+| `slots` | `register`、`inject` | 浏览器侧插槽 |
+| `remote` | `models.catalog()` | 客户端模型目录（需注入 `remote.models`） |
 
 ## 监听的事件
 
-`agent/created`（装授权）、`agent/disposed`（撤授权）、`tools/change`（重算 MCP 投影）。
-
-## 独立发布的宿主包
-
-`@deepseek-ai/dsh-mcp-client` 不经 import，而是 `ctx.loader.import()` 按名装载。它导出的 `connectionStatusOf(fiber)` 是本插件唯一的连接态来源，升级时必须确认它仍导出且返回形状未变。
+`agent/created`（装授权与子代理路由）、`agent/disposed`（撤授权）、`agent/pre-step`（重录强制路由）、`tools/change`（重算 MCP 投影）、`system-prompt/assemble`（冷启动 MCP 挂载）。
 
 ## 怎么核对新增/变化
 
