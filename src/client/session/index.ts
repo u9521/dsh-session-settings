@@ -1,6 +1,7 @@
 import * as React from 'react'
 import {
   type ClientPageProps,
+  type GeneralSettingsConfig,
   type GlobalMcpServerConfig,
   type SkillItem,
   type McpDiscoveredTool,
@@ -13,6 +14,7 @@ import {
   type SessionSandboxMode,
   type SessionSettingsConfig,
   type SessionSkillsConfig,
+  type SettingsMode,
   API_ENDPOINTS,
 } from '../types/index.ts'
 import {
@@ -20,10 +22,14 @@ import {
   useSessionSettings,
 } from './settings-controller.ts'
 import { useSandboxTemplates } from './useSandboxTemplates.ts'
-import { resolveEffectiveSandbox } from '../utils/config.ts'
+import {
+  resolveEffectiveGeneral,
+  resolveEffectiveSandbox,
+} from '../utils/config.ts'
 import { HeaderBar } from './sections/HeaderBar.ts'
 import { NavigationSidebar } from './sections/NavigationSidebar.ts'
 import type { NavSection } from '../types/index.ts'
+import { GeneralSection } from './sections/GeneralSection.ts'
 import { SubagentModelSection } from './sections/SubagentModelSection.ts'
 import { SessionMcpSection } from './sections/SessionMcpSection.ts'
 import { SessionSandboxSection } from './sections/SessionSandboxSection.ts'
@@ -42,6 +48,7 @@ import { SkillDetailModal } from '../skills/components/SkillDetailModal.ts'
 
 export * from './sections/HeaderBar.ts'
 export * from './sections/NavigationSidebar.ts'
+export * from './sections/GeneralSection.ts'
 export * from './sections/SubagentModelSection.ts'
 export * from './sections/SessionMcpSection.ts'
 export * from './sections/SessionSandboxSection.ts'
@@ -70,11 +77,14 @@ export function SessionSettingsViewPage(props: ClientPageProps) {
 
   // The draft for the active scope, per domain. `settings.draft` already
   // resolves the scope, so the page never dispatches on it again.
+  const generalConfig = settings.draft('general') as GeneralSettingsConfig
   const modelConfig = settings.draft('subagentModel') as SubagentModelConfig
   const mcpConfig = settings.draft('mcp') as SessionMcpConfig
   const skillsConfig = settings.draft('skills') as SessionSkillsConfig
   const sandboxConfig = settings.draft('sandbox') as SessionSandboxConfig
 
+  const setGeneralConfig = (value: GeneralSettingsConfig) =>
+    settings.update('general', value)
   const setModelConfig = (value: SubagentModelConfig) =>
     settings.update('subagentModel', value)
   const setMcpConfig = (value: SessionMcpConfig) =>
@@ -88,6 +98,10 @@ export function SessionSettingsViewPage(props: ClientPageProps) {
   const globalConfig = settings.layers.global
   const currentWorkspaceId = settings.workspaceId
 
+  const effectiveGeneral = settings.effective('general') as {
+    mode: SettingsMode
+    copyConfigOnFork: boolean
+  }
   const effectiveSandbox = settings.effective('sandbox') as SessionSandboxConfig
   const effectiveSkills = settings.effective('skills') as SessionSkillsConfig
   const effectiveMcp = settings.effective('mcp') as SessionMcpConfig
@@ -133,6 +147,37 @@ export function SessionSettingsViewPage(props: ClientPageProps) {
   const handleReset = async () => {
     await settings.reset()
     void catalogs.reloadServers()
+  }
+
+  // ---- General handlers ---------------------------------------------------
+
+  const handleGeneralModeChange = (mode: SettingsMode) => {
+    if (mode === 'custom') {
+      const own = { general: generalConfig } as SessionSettingsConfig
+      const currentEffective = resolveEffectiveGeneral(
+        settings.scope === 'session' ? own : undefined,
+        settings.scope === 'workspace'
+          ? own
+          : settings.scope === 'session'
+            ? workspaceSettings
+            : undefined,
+        settings.scope === 'global' ? own : globalConfig,
+      )
+      setGeneralConfig({
+        mode: 'custom',
+        copyConfigOnFork: currentEffective.copyConfigOnFork,
+      })
+      return
+    }
+    setGeneralConfig({ mode })
+  }
+
+  const handleCopyConfigOnForkChange = (enabled: boolean) => {
+    if (settings.scope === 'global') {
+      setGeneralConfig({ copyConfigOnFork: enabled })
+      return
+    }
+    setGeneralConfig({ mode: 'custom', copyConfigOnFork: enabled })
   }
 
   // ---- Model handlers -----------------------------------------------------
@@ -570,6 +615,7 @@ export function SessionSettingsViewPage(props: ClientPageProps) {
       e(NavigationSidebar, {
         activeNav,
         onNavChange: setActiveNav,
+        generalCopyOnFork: effectiveGeneral.copyConfigOnFork,
         modelConfig,
         effectiveActiveMcpCount,
         effectiveActiveSkillsCount,
@@ -581,6 +627,19 @@ export function SessionSettingsViewPage(props: ClientPageProps) {
       e(
         'div',
         { className: 'dsh-session-view-content' },
+        activeNav === 'general'
+          ? e(GeneralSection, {
+              scope: settings.scope,
+              generalConfig,
+              currentWorkspaceId,
+              workspaceSettings,
+              globalConfig,
+              onGeneralModeChange: handleGeneralModeChange,
+              onCopyConfigOnForkChange: handleCopyConfigOnForkChange,
+              t,
+            })
+          : null,
+
         activeNav === 'model'
           ? e(SubagentModelSection, {
               scope: settings.scope,

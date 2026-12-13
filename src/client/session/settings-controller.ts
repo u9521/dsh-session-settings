@@ -1,6 +1,7 @@
 import * as React from 'react'
 import type {
   ClientPageProps,
+  GeneralSettingsConfig,
   GlobalMcpServerConfig,
   McpProbeResult,
   ModelCatalogFailure,
@@ -23,6 +24,7 @@ import {
   DEFAULT_GLOBAL_SETTINGS,
   DEFAULT_SESSION_SETTINGS,
   isSessionCustomized,
+  resolveEffectiveGeneral,
   resolveEffectiveMcp,
   resolveEffectiveSandbox,
   resolveEffectiveSkills,
@@ -32,8 +34,9 @@ import {
 import { settingsLayers } from '../utils/config.ts'
 import { resolvePageWorkspace } from '../utils/sessionScope.ts'
 
-/** The four config domains a settings page edits. */
-export type SettingsDomain = 'subagentModel' | 'mcp' | 'skills' | 'sandbox'
+/** The five config domains a settings page edits. */
+export type SettingsDomain =
+  'general' | 'subagentModel' | 'mcp' | 'skills' | 'sandbox'
 
 /** A transient message; the controller clears it after {@link NOTICE_MS}. */
 export interface SettingsNotice {
@@ -54,6 +57,7 @@ type Drafts = {
 /** A session entry that inherits from the workspace. */
 const sessionDraft = (): SessionSettingsConfig => ({
   ...DEFAULT_SESSION_SETTINGS,
+  general: { ...DEFAULT_SESSION_SETTINGS.general },
   subagentModel: { ...DEFAULT_SESSION_SETTINGS.subagentModel },
   mcp: { ...DEFAULT_SESSION_SETTINGS.mcp },
   skills: { ...DEFAULT_SESSION_SETTINGS.skills },
@@ -61,6 +65,7 @@ const sessionDraft = (): SessionSettingsConfig => ({
 })
 
 const workspaceDraft = (): SessionSettingsConfig => ({
+  general: { mode: 'global' },
   subagentModel: { mode: 'global' },
   mcp: { mode: 'global' },
   skills: { mode: 'global' },
@@ -75,11 +80,14 @@ export function effectiveDomain(
   layers: SettingsLayers,
   domain: SettingsDomain,
 ):
+  | GeneralSettingsConfig
   | SubagentModelConfig
   | SessionMcpConfig
   | SessionSkillsConfig
   | SessionSandboxConfig {
   switch (domain) {
+    case 'general':
+      return resolveEffectiveGeneral(layers)
     case 'subagentModel':
       return resolveEffectiveSubagentModel(layers)
     case 'mcp':

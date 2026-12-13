@@ -834,7 +834,13 @@ export interface SkillItem {
   isRuntime?: boolean
 }
 
+export interface GeneralSettingsConfig {
+  mode?: SettingsMode
+  copyConfigOnFork?: boolean
+}
+
 export interface SessionSettingsConfig {
+  general: GeneralSettingsConfig
   subagentModel: SubagentModelConfig
   mcp: SessionMcpConfig
   skills: SessionSkillsConfig
@@ -960,7 +966,7 @@ export interface SessionHeader {
   readonly cwd?: string
   readonly parentSession?: string
   readonly isSeeded?: boolean
-  readonly origin?: 'subagent'
+  readonly origin?: 'subagent' | 'side' | 'rewind'
   readonly delegationDepth?: number
   readonly agentPreset?: string
 }
@@ -990,6 +996,28 @@ export interface Session {
 export interface SessionsService {
   get(id: string): Session | undefined
   list(): Session[]
+}
+
+export interface SessionDataCreateOptions {
+  readonly seed?: readonly unknown[]
+  readonly inheritedEventCount?: number
+  readonly parentSource?: {
+    readonly sessionId: string
+    readonly endSeq: number
+  }
+  readonly signal?: AbortSignal
+}
+
+export interface SessionDataService {
+  create(
+    header: SessionHeader,
+    options?: SessionDataCreateOptions,
+  ): Promise<unknown>
+  create(
+    id: string,
+    meta?: Record<string, unknown>,
+    options?: SessionDataCreateOptions,
+  ): Promise<unknown>
 }
 
 /**
@@ -1272,6 +1300,7 @@ declare module '@deepseek-ai/cordis' {
     skills?: SkillsService
     agents?: AgentsService
     sessions?: SessionsService
+    sessionData?: SessionDataService
     sessionPersistence?: SessionPersistenceService
     agentPresets?: AgentPresetsService
     workspaceRegistry?: WorkspaceRegistryService

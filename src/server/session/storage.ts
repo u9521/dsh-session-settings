@@ -1,4 +1,5 @@
 import type {
+  GeneralSettingsConfig,
   SubagentModelConfig,
   SubagentModelTarget,
   McpServerStore,
@@ -8,10 +9,12 @@ import type {
   SessionSkillsConfig,
   SessionMcpConfig,
   SessionSandboxConfig,
+  SettingsMode,
 } from '../../types.ts'
 import {
   DEFAULT_GLOBAL_SETTINGS,
   DEFAULT_SESSION_SETTINGS,
+  resolveEffectiveGeneral as resolveGeneralLayers,
   resolveEffectiveMcp as resolveMcpLayers,
   resolveEffectiveSandbox as resolveSandboxLayers,
   resolveEffectiveSkills as resolveSkillsLayers,
@@ -104,6 +107,8 @@ export function normalizeGlobalSettings(
     return structuredClone(DEFAULT_GLOBAL_SETTINGS)
   }
 
+  const general = normalizeGeneralConfig(raw.general, 'global')
+
   // Global subagent model settings are owned by DSH's `subagentModelSelection`;
   // any legacy fields left on disk are ignored rather than re-synthesized.
   const subagentModel: SubagentModelConfig = {}
@@ -160,11 +165,50 @@ export function normalizeGlobalSettings(
   }
 
   return {
+    general,
     subagentModel,
     mcp,
     skills,
     sandbox,
   }
+}
+
+function normalizeGeneralConfig(
+  raw: Partial<GeneralSettingsConfig> | undefined,
+  scope: 'global' | 'workspace' | 'session',
+): GeneralSettingsConfig {
+  if (scope === 'global') {
+    return {
+      copyConfigOnFork:
+        typeof raw?.copyConfigOnFork === 'boolean'
+          ? raw.copyConfigOnFork
+          : true,
+    }
+  }
+  if (!raw || typeof raw !== 'object') {
+    return { mode: scope === 'workspace' ? 'global' : 'workspace' }
+  }
+  if (scope === 'workspace') {
+    if (raw.mode === 'custom') {
+      return {
+        mode: 'custom',
+        copyConfigOnFork:
+          typeof raw.copyConfigOnFork === 'boolean'
+            ? raw.copyConfigOnFork
+            : true,
+      }
+    }
+    return { mode: 'global' }
+  }
+  if (raw.mode === 'custom') {
+    return {
+      mode: 'custom',
+      copyConfigOnFork:
+        typeof raw.copyConfigOnFork === 'boolean' ? raw.copyConfigOnFork : true,
+    }
+  }
+  if (raw.mode === 'global') return { mode: 'global' }
+  return { mode: 'workspace' }
 }
 
 function normalizeSubagentModelConfig(
@@ -305,17 +349,29 @@ function normalizeSkillsConfig(
 
 export function normalizeSessionSettings(
   raw?: Partial<SessionSettingsConfig>,
+  scope: 'workspace' | 'session' = 'session',
 ): SessionSettingsConfig {
   if (!raw || typeof raw !== 'object') {
-    return { ...DEFAULT_SESSION_SETTINGS }
+    if (scope === 'workspace') {
+      return {
+        general: { mode: 'global' },
+        subagentModel: { mode: 'global' },
+        mcp: { mode: 'global' },
+        skills: { mode: 'global' },
+        sandbox: { mode: 'global' },
+      }
+    }
+    return structuredClone(DEFAULT_SESSION_SETTINGS)
   }
 
+  const general = normalizeGeneralConfig(raw.general, scope)
   const subagentModel = normalizeSubagentModelConfig(raw.subagentModel)
   const mcp = normalizeMcpConfig(raw.mcp)
   const skills = normalizeSkillsConfig(raw.skills)
   const sandbox = normalizeSandboxConfig(raw.sandbox)
 
   return {
+    general,
     subagentModel,
     mcp,
     skills,
@@ -400,6 +456,14 @@ function layersFor(
     workspace: workspaceId ? store.workspaces?.[workspaceId] : undefined,
     global: store.globalConfig,
   }
+}
+
+export function resolveEffectiveGeneralForSession(
+  store: SessionSettingsStore,
+  sessionId?: string,
+  workspaceId?: string,
+): { mode: SettingsMode; copyConfigOnFork: boolean } {
+  return resolveGeneralLayers(layersFor(store, sessionId, workspaceId))
 }
 
 export function resolveEffectiveSubagentModel(

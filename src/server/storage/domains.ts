@@ -98,6 +98,7 @@ function defineDomain(spec: StorageDomainSpec): StorageDomainSpec {
 
 /** One session or workspace settings entry. */
 const settingsRecord = z.looseObject({
+  general: z.record(z.string(), z.unknown()).optional(),
   subagentModel: z.record(z.string(), z.unknown()).optional(),
   mcp: z.record(z.string(), z.unknown()).optional(),
   skills: z.record(z.string(), z.unknown()).optional(),
@@ -254,7 +255,7 @@ export async function openStores(ctx: Context): Promise<OpenStores> {
       sessions: {},
     }
     for (const [id, config] of workspaceTable.entries()) {
-      store.workspaces![id] = normalizeSessionSettings(config)
+      store.workspaces![id] = normalizeSessionSettings(config, 'workspace')
     }
     for (const [id, config] of sessionTable.entries()) {
       store.sessions[id] = normalizeSessionSettings(config)

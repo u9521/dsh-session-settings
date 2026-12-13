@@ -32,7 +32,8 @@ Configure per-session or global settings directly from the Web GUI with immediat
 ## Features
 
 - **Settings Sidebar Navigation Entry**: Top-level section in Settings navigation sidebar (dedicated icon) for direct MCP server management.
-- **Session-Specific Tab**: Dedicated tab in the conversation view for configuring the active session's subagent models, MCP tools, and skills.
+- **Session-Specific Tab**: Dedicated tab in the conversation view for configuring the active session's general settings, subagent models, MCP tools, skills, and sandbox directories.
+- **Auto-Copy Configuration on Fork**: Enabled by default under **General**. When a session is forked (including side conversations and rewinds, excluding subagent forks), the source session's explicit configuration is deep-copied to the child session; governed by a three-scope switch (Global → Workspace → Session).
 - **Switch-Based Subagent Control**: Three explicit switches — allow agents to choose a subagent model, replace the model of forked subagents, and specify a subagent model with its reasoning effort.
 - **Instant Effect**: Each agent's scope layers are re-declared on save and on tool-registry changes, so an updated policy applies on the very next request without restarting DSH.
 - **Three Explicit Scopes**: Session, Workspace, and Global are distinct write targets chosen on the page, never inferred from which fields a request happens to carry.

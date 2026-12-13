@@ -8,7 +8,7 @@ Covers: src/types.ts, src/shared/**
 
 HTTP 路径只在 `src/types.ts` 的 `API_ENDPOINTS` 定义，方法只在 `API_METHODS` 定义。服务端注册与客户端调用都引用它们，不得出现路径或方法的字面量。请求体形状由同文件的 `SaveSettingsRequest` 等类型表达，**服务端不做形状兼容**：不合契约的请求直接拒绝，而不是猜测意图。
 
-MCP 传输契约仅保留 `stdio` 与 `streamable-http`（SSE 已移除）；`McpConnectionStatusLike` 包含 `waiting-authorization`（含 `reason: McpAuthorizationReason`）；`SettingsSnapshotResponse` 携带只读的 `officialSubagentModelSelection`。
+`SessionSettingsConfig` 含正交五域（`general` / `subagentModel` / `mcp` / `skills` / `sandbox`）；`SessionHeader.origin` 对齐宿主 `'subagent' | 'side' | 'rewind'`；`SessionDataService` 暴露最小结构签名供服务端旁路观测。MCP 仅保留 `stdio` 与 `streamable-http`；`McpConnectionStatusLike` 含 `waiting-authorization`；`SettingsSnapshotResponse` 携带只读 `officialSubagentModelSelection`。
 
 理由见 [HTTP 接口契约与官方鉴权闸门](../../.agents/notes/implemented/bug-fix/2026-10-01-http-contract-and-auth-fence.md)。
 

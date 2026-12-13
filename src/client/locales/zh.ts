@@ -10,10 +10,19 @@ export const zh = {
     heroChipHint: '配置此会话的子代理模型、MCP服务器与技能',
     idCopied: '已复制',
     nav: {
+      generalTitle: '通用',
       modelTitle: '子代理模型',
       mcpTitle: 'MCP 服务器',
       skillsTitle: '技能',
       sandboxTitle: '沙箱目录',
+    },
+    general: {
+      title: '通用设置',
+      subtitle: '配置会话生命周期与默认继承行为。',
+      copyConfigOnFork: {
+        title: 'Fork 时自动复制配置',
+        desc: '默认开启。当会话被 Fork（含旁路分支与回溯分叉，不含子代理分叉）时，自动将源会话的显式配置（子代理模型、MCP、技能、额外可写目录及通用设置）深拷贝到新会话。',
+      },
     },
     section: {
       modelTitle: '子代理模型',
@@ -83,6 +92,8 @@ export const zh = {
       custom: '自定义',
       workspace: '工作区',
       none: '未启用',
+      on: '开启',
+      off: '关闭',
     },
     scopeTabs: {
       session: '会话',

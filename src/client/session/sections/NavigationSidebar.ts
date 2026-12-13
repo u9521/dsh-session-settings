@@ -2,6 +2,7 @@ import * as React from 'react'
 import {
   IconAgentPresetOutlineMedium,
   IconCodeOutlineMedium,
+  IconSettingsOutlineMedium,
   IconShieldOutlineMedium,
   IconSkillOutlineMedium,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -16,6 +17,7 @@ const e = React.createElement
 export interface NavigationSidebarProps {
   activeNav: NavSection
   onNavChange: (nav: NavSection) => void
+  generalCopyOnFork?: boolean
   modelConfig: SubagentModelConfig
   effectiveActiveMcpCount: number
   effectiveActiveSkillsCount: number
@@ -28,6 +30,7 @@ export interface NavigationSidebarProps {
 export function NavigationSidebar({
   activeNav,
   onNavChange,
+  generalCopyOnFork = true,
   modelConfig,
   effectiveActiveMcpCount,
   effectiveActiveSkillsCount,
@@ -38,6 +41,34 @@ export function NavigationSidebar({
   return e(
     'div',
     { className: 'dsh-session-view-sidebar' },
+    // 0. General Tab
+    e(
+      'button',
+      {
+        type: 'button',
+        className: `dsh-view-sidebar-item ${activeNav === 'general' ? 'active' : ''}`,
+        onClick: () => onNavChange('general'),
+      },
+      e(
+        'div',
+        { className: 'dsh-view-item-icon' },
+        e(IconSettingsOutlineMedium, { size: 16 }),
+      ),
+      e(
+        'span',
+        { className: 'dsh-view-item-title' },
+        t('sessionSettings.nav.generalTitle'),
+      ),
+      e(
+        'span',
+        {
+          className: `dsh-view-item-badge ${generalCopyOnFork ? 'highlight' : ''}`,
+        },
+        generalCopyOnFork
+          ? t('sessionSettings.status.on')
+          : t('sessionSettings.status.off'),
+      ),
+    ),
     // 1. Model Tab
     e(
       'button',

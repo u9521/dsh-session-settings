@@ -11,10 +11,20 @@ export const en = {
       'Configure subagent model, MCP servers, and skills for this session',
     idCopied: 'Copied',
     nav: {
+      generalTitle: 'General',
       modelTitle: 'Subagent Model',
       mcpTitle: 'MCP Servers',
       skillsTitle: 'Skills',
       sandboxTitle: 'Sandbox Dirs',
+    },
+    general: {
+      title: 'General',
+      subtitle:
+        'Configure session lifecycle and default inheritance behaviors.',
+      copyConfigOnFork: {
+        title: 'Copy configuration on session fork',
+        desc: 'Enabled by default. When a session is forked (including side conversations and rewinds, excluding subagent forks), automatically copy the source session’s explicit settings (subagent model, MCP, skills, sandbox directories, and general settings) into the new session.',
+      },
     },
     section: {
       modelTitle: 'Subagent Model',
@@ -86,6 +96,8 @@ export const en = {
       custom: 'Custom',
       workspace: 'Workspace',
       none: 'None',
+      on: 'On',
+      off: 'Off',
     },
     scopeTabs: {
       session: 'Session',

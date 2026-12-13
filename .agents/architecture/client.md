@@ -23,3 +23,7 @@ Covers: src/client/**
 界面上的挂载状态、工具计数与全局子代理配置都是宿主观测的投影，不能渲染成插件私有的平行真值：`waiting-authorization` 与 `waiting-credentials` 呈现为可操作告警态；`SubagentModelSection` 在 `global` 作用域仅只读镜像 `officialSubagentModelSelection`，引导用户前往官方 Plugins → Subagent 修改。
 
 理由见 [挂载判定与状态呈现的一致化](../../.agents/notes/implemented/bug-fix/2026-10-01-mcp-mount-state-consistency.md) 与 [DSH 0.3.0-rc.1 对齐](../../.agents/notes/implemented/architecture/2026-12-13-dsh-0-3-0-alignment.md)。
+
+## 五域一致呈现
+
+`NavigationSidebar` 在三作用域均暴露 `general`（`GeneralSection`）等五域；所有三层域共享来源 Tab（`sourceModeFor` / `isSourceReadonly`）与 `dsh-mcp-switch-card` 风格，只读继承态禁用交互并提示生效来源（工作区 / 全局）。

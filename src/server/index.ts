@@ -5,6 +5,7 @@ import { McpManager } from './mcp/manager.ts'
 import { McpServerRegistry } from './mcp/registry.ts'
 import { registerMcpRoutes } from './mcp/routes.ts'
 import { registerSessionSettingsRoutes } from './session/routes.ts'
+import { registerForkConfigCopy } from './session/fork-copy.ts'
 import { registerSkillsRoutes } from './skills/routes.ts'
 import { registerSubagentModelInterceptor } from './subagent-model/interceptor.ts'
 import { registerMcpPolicyProjection } from './mcp/interceptor.ts'
@@ -45,6 +46,18 @@ function mount(ctx: Context, stores: OpenStores): void {
   const getSessionSettingsStore = (): SessionSettingsStore =>
     stores.sessionSettings
 
+  const policyBus = new PolicyBus()
+  const invalidatePolicies = () => policyBus.invalidate()
+
+  // Registered BEFORE all per-agent policy interceptors (`agent/created` is
+  // serial) so a forked child's copied settings are in the store when MCP,
+  // sandbox, skills, and subagent-model projections initialize for it.
+  registerForkConfigCopy(ctx, {
+    getSessionSettingsStore,
+    persistSessionSettings: stores.persistSessionSettings,
+    invalidatePolicies,
+  })
+
   // MCP Manager to handle tool discovery, registration on ctx.tools, and execution
   const mcpManager = new McpManager(ctx, getMcpStore, getSessionSettingsStore)
 
@@ -71,7 +84,6 @@ function mount(ctx: Context, stores: OpenStores): void {
   // One invalidation seam for every policy surface. Registration order is the
   // contract: the manager syncs first (a mount or unmount changes the tool set),
   // then the three projections re-install their declarations against it.
-  const policyBus = new PolicyBus()
   policyBus.subscribe('mcp-manager', () => mcpManager.syncAll())
   policyBus.subscribe('mcp-projection', () =>
     mcpPolicyProjection.notifyPolicyChanged(),
@@ -87,7 +99,6 @@ function mount(ctx: Context, stores: OpenStores): void {
     // synchronous and must not await one surface while the others wait.
     void skillPolicyProjection.notifyPolicyChanged().catch(() => {})
   })
-  const invalidatePolicies = () => policyBus.invalidate()
 
   const connection = ctx.get('connection')
   if (connection) {
@@ -161,6 +172,7 @@ export * from './mcp/interceptor.ts'
 export * from './mcp/tester/index.ts'
 export * from './session/storage.ts'
 export * from './session/routes.ts'
+export * from './session/fork-copy.ts'
 export * from './skills/discovery.ts'
 export * from './skills/interceptor.ts'
 export * from './skills/routes.ts'

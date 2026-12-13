@@ -14,7 +14,10 @@ import {
   isSettingsScopeId,
 } from '../../types.ts'
 import { normalizeSessionSettings, normalizeGlobalSettings } from './storage.ts'
-import { DEFAULT_GLOBAL_SETTINGS } from '../../shared/settings.ts'
+import {
+  DEFAULT_GLOBAL_SETTINGS,
+  DEFAULT_SESSION_SETTINGS,
+} from '../../shared/settings.ts'
 import { getAvailableSkills } from '../skills/discovery.ts'
 import {
   badRequest,
@@ -54,6 +57,7 @@ function validateScopeTarget(
 /** The empty cross-scope view a response carries when a scope has no entry. */
 function emptyWorkspaceConfig(): SessionSettingsConfig {
   return {
+    general: { mode: 'global' },
     subagentModel: { mode: 'global' },
     mcp: { mode: 'global' },
     skills: { mode: 'global' },
@@ -140,12 +144,8 @@ export function registerSessionSettingsRoutes(
             ok: true,
             sessionId: querySessionId,
             workspaceId: queryWorkspaceId,
-            sessionConfig: sessionEntry ?? {
-              subagentModel: { mode: 'workspace' },
-              mcp: { mode: 'workspace' },
-              skills: { mode: 'workspace' },
-              sandbox: { mode: 'workspace' },
-            },
+            sessionConfig:
+              sessionEntry ?? structuredClone(DEFAULT_SESSION_SETTINGS),
             workspaceConfig: workspaceEntry ?? emptyWorkspaceConfig(),
             globalConfig: sessionSettingsStore.globalConfig,
             // The panel disables itself from this rather than from a platform
@@ -233,6 +233,7 @@ export function registerSessionSettingsRoutes(
         }
         incomingConfig = normalizeSessionSettings(
           parsed.config as Partial<SessionSettingsConfig>,
+          scope === 'workspace' ? 'workspace' : 'session',
         )
       }
     }
@@ -323,6 +324,7 @@ export function registerSessionSettingsRoutes(
           // malformed, so an absent field and a `workspace` one are the same
           // statement here.
           const isPureWorkspaceInherit =
+            incomingConfig.general.mode === 'workspace' &&
             incomingConfig.subagentModel.mode === 'workspace' &&
             incomingConfig.subagentModel.allowAgentSelectModel === undefined &&
             incomingConfig.subagentModel.overrideForkModel === undefined &&

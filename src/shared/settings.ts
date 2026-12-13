@@ -9,11 +9,13 @@
  * effective value while enforcement used another.
  */
 import type {
+  GeneralSettingsConfig,
   SandboxAllowEntry,
   SessionMcpConfig,
   SessionSandboxConfig,
   SessionSettingsConfig,
   SessionSkillsConfig,
+  SettingsMode,
   SubagentModelConfig,
   SubagentModelTarget,
 } from '../types.ts'
@@ -67,6 +69,7 @@ export interface SettingsLayers {
 
 /** Deployment-wide defaults; the reset target of the global scope. */
 export const DEFAULT_GLOBAL_SETTINGS: SessionSettingsConfig = {
+  general: { copyConfigOnFork: true },
   subagentModel: {},
   mcp: { enabledServerIds: [] },
   skills: { disabledModelSkills: [], disabledUserSkills: [] },
@@ -75,6 +78,7 @@ export const DEFAULT_GLOBAL_SETTINGS: SessionSettingsConfig = {
 
 /** A session entry that overrides nothing. */
 export const DEFAULT_SESSION_SETTINGS: SessionSettingsConfig = {
+  general: { mode: 'workspace' },
   subagentModel: { mode: 'workspace' },
   mcp: { mode: 'workspace' },
   skills: { mode: 'workspace' },
@@ -93,6 +97,7 @@ export function isSessionCustomized(
 ): boolean {
   if (!sessionConfig) return false
   return Boolean(
+    sessionConfig.general?.mode === 'custom' ||
     sessionConfig.subagentModel?.mode === 'custom' ||
     sessionConfig.subagentModel?.allowAgentSelectModel !== undefined ||
     sessionConfig.subagentModel?.overrideForkModel !== undefined ||
@@ -309,11 +314,55 @@ export function resolveEffectiveSandbox(
   return fromGlobal()
 }
 
+/** The winning general settings scope. */
+export interface EffectiveGeneral extends GeneralSettingsConfig {
+  mode: 'global' | 'custom'
+  copyConfigOnFork: boolean
+}
+
+export function resolveEffectiveGeneral(layers: SettingsLayers): {
+  mode: SettingsMode
+  copyConfigOnFork: boolean
+} {
+  const globalCopy =
+    typeof layers.global?.general?.copyConfigOnFork === 'boolean'
+      ? layers.global.general.copyConfigOnFork
+      : true
+
+  const custom = (source: GeneralSettingsConfig): EffectiveGeneral => ({
+    mode: 'custom',
+    copyConfigOnFork:
+      typeof source.copyConfigOnFork === 'boolean'
+        ? source.copyConfigOnFork
+        : true,
+  })
+  const fromGlobal = (): EffectiveGeneral => ({
+    mode: 'global',
+    copyConfigOnFork: globalCopy,
+  })
+
+  const sGeneral = layers.session?.general
+  if (sGeneral) {
+    if (sGeneral.mode === 'custom') return custom(sGeneral)
+    if (sGeneral.mode === 'workspace') {
+      const wsGeneral = layers.workspace?.general
+      if (wsGeneral?.mode === 'custom') return custom(wsGeneral)
+    } else if (sGeneral.mode === 'global') {
+      return fromGlobal()
+    }
+  }
+
+  const wsGeneral = layers.workspace?.general
+  if (wsGeneral?.mode === 'custom') return custom(wsGeneral)
+  return fromGlobal()
+}
+
 /** The effective value of every domain at once. */
 export function resolveEffectiveSessionConfig(
   layers: SettingsLayers,
 ): SessionSettingsConfig {
   return {
+    general: resolveEffectiveGeneral(layers),
     subagentModel: resolveEffectiveSubagentModel(layers),
     mcp: resolveEffectiveMcp(layers),
     skills: resolveEffectiveSkills(layers),

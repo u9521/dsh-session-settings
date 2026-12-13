@@ -1,12 +1,15 @@
 import type {
+  GeneralSettingsConfig,
   SessionSettingsConfig,
   SubagentModelConfig,
   SessionMcpConfig,
   SessionSandboxConfig,
   SessionSkillsConfig,
+  SettingsMode,
 } from '../types/index.ts'
 import {
   isSessionCustomized as isSessionCustomizedShared,
+  resolveEffectiveGeneral as resolveGeneralLayers,
   resolveEffectiveMcp as resolveMcpLayers,
   resolveEffectiveSandbox as resolveSandboxLayers,
   resolveEffectiveSessionConfig as resolveSessionConfigLayers,
@@ -46,6 +49,16 @@ export function settingsLayers(
     workspace: workspaceConfig,
     global: globalConfig,
   }
+}
+
+export function resolveEffectiveGeneral(
+  sessionConfig?: SessionSettingsConfig,
+  workspaceConfig?: SessionSettingsConfig,
+  globalConfig?: SessionSettingsConfig,
+): GeneralSettingsConfig & { mode: SettingsMode; copyConfigOnFork: boolean } {
+  return resolveGeneralLayers(
+    settingsLayers(sessionConfig, workspaceConfig, globalConfig),
+  )
 }
 
 export function resolveEffectiveSubagentModel(

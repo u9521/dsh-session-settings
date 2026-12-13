@@ -219,7 +219,13 @@ export function SubagentModelSection({
   const isReadonly = isSourceReadonly(scope, activeSourceMode)
 
   const effectiveModelConfig = resolveEffectiveSubagentModel(
-    { subagentModel: modelConfig, mcp: {}, skills: {}, sandbox: {} },
+    {
+      general: {},
+      subagentModel: modelConfig,
+      mcp: {},
+      skills: {},
+      sandbox: {},
+    },
     workspaceSettings,
     globalConfig,
   )

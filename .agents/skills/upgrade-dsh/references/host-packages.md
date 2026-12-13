@@ -26,6 +26,7 @@
 | `agents` | `get` | 从会话 id 取活 Agent |
 | `agentPresets` | `acquireScope`、`serviceFor` | 读预设作用域内的技能注册表 |
 | `sessions` | `list`、`get` | 枚举活会话以重装授权 |
+| `sessionData` | `create`（只读旁路观测） | 记录普通 fork 的 `parentSource.sessionId` 供 `agent/created` 自动复制配置 |
 | `sessionPersistence` | `stat` | 会话体积与持久化状态 |
 | `workspaceRegistry` | `list`、`resolveByPath` | 设置阶梯的 workspace 层 |
 | `locale` | `register`、`bind` | 中英文文案 |

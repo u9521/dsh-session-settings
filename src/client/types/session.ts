@@ -143,4 +143,4 @@ export interface ClientPageProps {
   onSave?: (config: SessionSettingsConfig) => void
 }
 
-export type NavSection = 'model' | 'mcp' | 'skills' | 'sandbox'
+export type NavSection = 'general' | 'model' | 'mcp' | 'skills' | 'sandbox'
