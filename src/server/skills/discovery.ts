@@ -10,9 +10,6 @@ import { resolveSessionCwd } from '../session/resolution.ts'
 import { resolveEffectiveSkills } from '../session/storage.ts'
 import { resolveWorkspaceForSession } from '../session/resolution.ts'
 
-/** The preset registry slice this plugin consumes beyond `ctx.agentPresets`. */
-type AgentPresetsService = NonNullable<Context['agentPresets']>
-
 /**
  * The filesystem-backed sources the skill registry declares.
  *
@@ -55,16 +52,13 @@ async function resolvePresetId(
 ): Promise<string | undefined> {
   if (!sessionId) return undefined
 
-  const live = ctx.get('sessions')?.get(sessionId)
+  const live = ctx.sessions.get(sessionId)
   if (live?.header?.agentPreset) return live.header.agentPreset
 
-  const persistence = ctx.get('sessionPersistence')
-  if (persistence) {
-    try {
-      return (await persistence.stat(sessionId))?.header?.agentPreset
-    } catch {
-      // Ignore persistence faults; fall back to the default preset.
-    }
+  try {
+    return (await ctx.sessionPersistence.stat(sessionId))?.header?.agentPreset
+  } catch {
+    // Ignore persistence faults; fall back to the default preset.
   }
   return undefined
 }
@@ -87,29 +81,26 @@ async function resolveScopes(
   sessionId?: string,
 ): Promise<{ scopes: unknown[]; release: () => Promise<void> }> {
   const liveAgent = sessionId
-    ? (ctx.get('agents')?.get(sessionId) as Agent | undefined)
+    ? (ctx.agents.get(sessionId) as Agent | undefined)
     : undefined
   if (liveAgent) return { scopes: [liveAgent], release: async () => {} }
 
-  const presets = ctx.get('agentPresets') as AgentPresetsService | undefined
-  if (presets) {
-    try {
-      const lease = await presets.acquireScope(
-        await resolvePresetId(ctx, sessionId),
-      )
-      return {
-        scopes: [lease.key],
-        release: async () => {
-          try {
-            await lease[Symbol.asyncDispose]?.()
-          } catch {
-            // The lease is best-effort; a failed release must not fail a read.
-          }
-        },
-      }
-    } catch {
-      // Unknown preset or unusable composition: read the global layer.
+  try {
+    const lease = await ctx.agentPresets.acquireScope(
+      await resolvePresetId(ctx, sessionId),
+    )
+    return {
+      scopes: [lease.key],
+      release: async () => {
+        try {
+          await lease[Symbol.asyncDispose]()
+        } catch {
+          // The lease is best-effort; a failed release must not fail a read.
+        }
+      },
     }
+  } catch {
+    // Unknown preset or unusable composition: read the global layer.
   }
   return { scopes: [undefined], release: async () => {} }
 }
@@ -143,16 +134,18 @@ function skillRegistryFor(
   ctx: Context,
   scope: unknown,
 ): SkillsService | undefined {
-  const presets = ctx.get('agentPresets') as AgentPresetsService | undefined
-  if (scope && typeof scope === 'object' && 'ctx' in scope && presets) {
+  if (scope && typeof scope === 'object' && 'ctx' in scope) {
     try {
-      const service = presets.serviceFor(scope as { ctx: Context }, 'skills')
+      const service = ctx.agentPresets.serviceFor(
+        scope as { ctx: Context },
+        'skills',
+      )
       if (service) return service as SkillsService
     } catch {
       // Fall through to the global registry.
     }
   }
-  return ctx.get('skills')
+  return ctx.skills
 }
 
 export async function getAvailableSkills(

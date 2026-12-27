@@ -17,7 +17,7 @@ const ID = '@local/dsh-session-settings'
 
 /**
  * The DSH platform seed: module-table rows the shell shares with every client
- * bundle, so they must stay `require` calls. This combines the 0.3.0-rc.1
+ * bundle, so they must stay `require` calls. This combines the 0.4.0-rc.1
  * shell's static `getStaticModules()` seed from
  * `@deepseek-ai/dsh-web-frontend/dist/assets/index-*.js` (`@deepseek-ai/cordis`,
  * `zod`, `@deepseek-ai/dsh-client-store`), `@deepseek-ai/dsh-client-ui-react`'s

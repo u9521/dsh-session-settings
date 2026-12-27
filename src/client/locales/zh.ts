@@ -1,4 +1,7 @@
 export const zh = {
+  common: {
+    clear: '清除',
+  },
   // Session Settings view page (tab in conversation.view after 轨迹)
   sessionSettings: {
     title: '会话设置',
@@ -63,7 +66,32 @@ export const zh = {
     badge: {
       inherit: '继承',
       custom: '自定义',
+      dirty: '未保存',
     },
+    changeBar: {
+      label: '未保存的更改',
+      summary: '当前有未保存的{scope}设置更改',
+      discard: '放弃修改',
+      save: '保存修改',
+    },
+    resetConfirm: {
+      title: '恢复默认设置',
+      message:
+        '此操作将放弃当前未保存草稿并恢复此作用域的继承默认配置，是否继续？',
+      confirm: '确认恢复',
+      cancel: '取消',
+    },
+    summary: {
+      scope: '作用域',
+      model: '模型',
+      mcpEnabled: 'MCP 启用',
+      skillsEnabled: '技能启用',
+      sandboxDirs: '额外目录',
+      servers: '服务器',
+      tools: '工具',
+    },
+    noWorkspaceHint:
+      '当前页面未关联任何工作区。会话加入工作区前，无法读取或编辑工作区默认配置。',
     officialSubagent: {
       title: '官方全局子智能体配置',
       desc: '全局子智能体默认模型与可选列表由 DSH 官方配置持有；工作区与会话作用域仍可在此覆盖。',
@@ -192,6 +220,7 @@ export const zh = {
       noInstructions: '（暂无详细指令内容）',
       rulesSectionTitle: '调用权限管控',
       instructionsSectionTitle: '指令与规则',
+      detailBtn: '详情',
       modalDoneBtn: '完成',
       modalCancelBtn: '取消',
       modalSaveBtn: '保存',
@@ -269,6 +298,8 @@ export const zh = {
       templatesReadClipboard: '读取剪贴板',
       templatesClipboardDenied:
         '浏览器拒绝了剪贴板读取，请手动粘贴到下面的文本框。',
+      templatesSaved: '模板已保存。',
+      templatesDeleted: '模板已删除。',
       templates: {
         android: 'Android',
         rust: 'Rust',
@@ -294,8 +325,15 @@ export const zh = {
         failed: '客户端连接失败',
         waitingAuthorization: '等待 OAuth 授权',
         waitingCredentials: '缺少凭据',
+        starting: '启动中…',
+        connected: '已连接',
         refreshing: '重新挂载中...',
         refreshHint: '点击重新挂载官方 MCP 客户端并立即刷新状态',
+        unclosedGeneration:
+          '上一次连接未能确认关闭，宿主已阻止替换，请重启后再试。',
+        connectionStopped: '连接已停止（{reason}）。',
+        waitingOAuth: '等待 OAuth 授权（{reason}）。',
+        closed: '连接已关闭。',
       },
       remountBtn: '重新挂载',
       remountHint:
@@ -304,6 +342,7 @@ export const zh = {
         remountSuccess:
           '已重新挂载「{name}」的 MCP 客户端，耗时 {ms}ms（已注册 {tools} 个工具）',
         remountPending: '已重新挂载「{name}」的 MCP 客户端，工具仍在注册中',
+        remountStarting: '已重新挂载「{name}」的 MCP 客户端，正在启动中',
         remountFailed: '无法重新挂载「{name}」的 MCP 客户端：{message}',
         remountFailedUnknown: 'MCP 客户端未能重建',
       },
@@ -387,6 +426,9 @@ export const zh = {
       savedWorkspace: '工作区「{name}」默认设置已保存！',
       resetSuccess: '配置已重置为默认！',
       error: '保存失败：',
+      loadFailed: '加载设置失败：',
+      copyFailed: '复制会话 ID 失败',
+      unknownError: '未知错误',
     },
   },
 
@@ -416,6 +458,11 @@ export const zh = {
       reading: '正在读取...',
       readFailed: '读取资源失败：',
       missingVars: '缺少变量：{names}',
+      truncated: '已截断',
+      binaryResource:
+        '[二进制资源: {bytes} 字节 (base64)] 二进制内容不会传输到前端。',
+      noContent: '[无内容]',
+      unsupportedBlockType: '不支持的内容类型: {type}',
       copy: '复制',
       copied: '已复制',
       copyUri: '复制 URI',
@@ -431,6 +478,40 @@ export const zh = {
     tabLabel: 'MCP 服务器',
     title: 'MCP 服务器',
     desc: '集中配置并管理 Model Context Protocol (MCP) 服务器，供各个会话按需选用与隔离。',
+    loading: '正在加载 MCP 服务器…',
+    loadFailed: '加载 MCP 服务器失败：',
+    emptyTitle: '暂无 MCP 服务器',
+    emptyDescription:
+      '点击「添加服务器」手动配置，或点击「导入配置」导入 .mcp.json 文件。',
+    searchPlaceholder: '搜索 MCP 服务器...',
+    searchEmpty: '没有匹配的 MCP 服务器',
+    summary: {
+      configured: '已配置',
+      enabled: '已启用',
+      connected: '已连接',
+    },
+    status: {
+      connected: '已连接',
+      connecting: '连接中…',
+      reconnecting: '重连中…',
+      closed: '已关闭',
+      failed: '失败',
+    },
+    deleteDialog: {
+      title: '删除 MCP 服务器',
+      description:
+        '确定要删除 MCP 服务器「{name}」及其已保存的工具配置吗？此操作无法撤销。',
+      confirm: '删除',
+      cancel: '取消',
+      deleting: '删除中…',
+    },
+    importConfirm: {
+      title: '覆盖已有服务器？',
+      message: '本次导入将覆盖 {count} 个同名 MCP 服务器，是否继续？',
+      confirm: '覆盖并导入',
+      cancel: '取消',
+      importing: '导入中…',
+    },
     exportNotice:
       '已导出 {count} 个 MCP 服务器为 mcp.json（env 与 headers 为明文，请妥善保管）',
     actions: {
@@ -458,6 +539,11 @@ export const zh = {
       editTitle: '编辑 MCP 服务器',
       id: '服务器标识 (ID)',
       idPlaceholder: '如 github_mcp, local_fs, sqlite',
+      errorIdRequired: '请输入服务器标识 (ID)',
+      errorIdInvalid: 'ID 只能包含字母、数字、下划线和连字符',
+      errorIdExists: '服务器 ID "{id}" 已存在',
+      errorCommandRequired: 'stdio 模式必须填写启动命令',
+      errorUrlRequired: 'Streamable HTTP 模式必须填写服务端地址',
       name: '显示名称',
       namePlaceholder: '如 GitHub 官方工具',
       description: '描述 (可选)',
@@ -554,6 +640,14 @@ export const zh = {
       saved: 'MCP 服务器已保存！',
       deleted: 'MCP 服务器已删除！',
       error: '操作失败：',
+      connectionOk: '连接成功',
+      connectionFailed: '连接失败',
+      saveFailed: '保存服务器失败',
+      deleteFailed: '删除服务器失败',
+      remountStarting: '已重新挂载「{name}」，正在启动中',
+      remountPending: '已重新挂载「{name}」，工具仍在注册中',
+      remountSuccess: '已重新挂载「{name}」（耗时 {ms}ms，{tools} 个工具）',
+      remountFailed: '无法重新挂载「{name}」：{message}',
     },
   },
 }

@@ -16,11 +16,11 @@ import {
  * The route this child's direct parent is running, i.e. the route the child
  * would have inherited had the delegation named nothing.
  *
- * This mirrors the host's own baseline, `parentAgentOptionsForDelegation`:
- * prefer the parent Session's last request header and fall back to the live
- * Agent's options. The DIRECT parent is the right reference — a delegation
- * inherits from the agent that called it, not from the root Session whose
- * settings `resolveAgentSessionId` resolves.
+ * The host's designated source is `parent.model.current()`, which folds the
+ * parent's latest durable model selection and its live route fallback. The
+ * DIRECT parent is the right reference — a delegation inherits from the agent
+ * that called it, not from the root Session whose settings
+ * `resolveAgentSessionId` resolves.
  */
 function parentRoute(
   ctx: Context,
@@ -29,27 +29,16 @@ function parentRoute(
   const parentId = agent?.session?.header?.parentSession
   if (!parentId) return undefined
 
-  const parent = ctx.get('agents')?.get(parentId)
+  const parent = ctx.agents.get(parentId)
   if (!parent) return undefined
 
-  const logged = parent.session.requestHeader()?.config
-  if (logged?.provider && logged?.model) {
-    return {
-      provider: logged.provider,
-      model: logged.model,
-      ...(logged.reasoningEffort
-        ? { reasoningEffort: logged.reasoningEffort }
-        : {}),
-    }
-  }
-
-  const options = parent.options
-  if (!options?.provider || !options?.model) return undefined
+  const current = parent.model.current()
+  if (!current) return undefined
   return {
-    provider: options.provider,
-    model: options.model,
-    ...(options.reasoningEffort
-      ? { reasoningEffort: options.reasoningEffort }
+    provider: current.provider,
+    model: current.model,
+    ...(current.reasoningEffort
+      ? { reasoningEffort: current.reasoningEffort }
       : {}),
   }
 }
@@ -135,7 +124,7 @@ function sameSelection(
  * noise to the session log.
  */
 function applyRoute(agent: Agent, target: SubagentModelTarget): void {
-  const current = agent.model?.current()
+  const current = agent.model.current()
   const selection: ModelSelection = {
     provider: target.provider,
     model: target.model,
@@ -144,7 +133,7 @@ function applyRoute(agent: Agent, target: SubagentModelTarget): void {
       : { reasoningEffort: target.reasoningEffort }),
   }
   if (sameSelection(current, target)) return
-  agent.model?.select(selection)
+  agent.model.select(selection)
 }
 
 /** The part of the `agent/pre-step` payload this module reads. */
@@ -217,10 +206,9 @@ export function registerSubagentModelInterceptor(
     if (config.allowAgentSelectModel !== false) return
     // The agent's own scope, not the plugin's: a restriction declared here
     // applies to this child alone and unwinds with its context.
-    // DSH 0.3.0-rc.1 `tools.restrict({ deny })` admits unregistered names.
-    const tools = agent.ctx.get('tools')
-    if (!tools) return
-    tools.restrict({ deny: ['list_subagent_models'] })
+    const agentTools = agent.ctx.get('tools')
+    if (!agentTools) return
+    agentTools.restrict({ deny: ['list_subagent_models'] })
   })
 
   // 2. Keep the recorded route current when the setting changes mid-session.

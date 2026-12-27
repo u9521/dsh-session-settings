@@ -5,8 +5,8 @@
  *   2. `tsdown -c tsdown.config.mjs` (lib/index.js + lib/client.js)
  *
  * Both halves are built by this repository's own tsdown config; every build
- * dependency (tsdown, typescript, @deepseek-ai/cordis,
- * @deepseek-ai/dsh-client-ui-primitives) comes from local devDependencies.
+ * dependency (tsdown, typescript, @deepseek-ai/cordis) comes from local
+ * devDependencies.
  *
  * `--check` runs tsc --noEmit instead of emitting and bundling.
  */

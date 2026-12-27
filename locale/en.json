@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "Session Settings",
-    "description": "Configure subagent models and reasoning effort, MCP servers and per-session MCP tools, skills, and sandbox path templates from the Web GUI."
+    "description": "Configure subagent model and reasoning effort, MCP servers and session-level MCP tools, skills, and sandbox path templates from the Web GUI.",
+    "detail": "README.md"
   }
 }

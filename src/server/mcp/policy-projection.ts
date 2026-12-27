@@ -3,7 +3,6 @@ import type {
   Agent,
   McpServerStore,
   SessionSettingsStore,
-  SystemPromptService,
   ToolGuardFn,
   ToolsService,
 } from '../../types.ts'
@@ -119,8 +118,7 @@ export class McpPolicyProjection {
 
   /** Install the monotonic execution guard and start observing tool-set changes. */
   public start(): void {
-    const rootTools = this.toolsService()
-    rootTools?.guard(((exec) => {
+    this.ctx.tools.guard(((exec) => {
       try {
         return this.executionDenial(exec)
       } catch (err: unknown) {
@@ -162,10 +160,10 @@ export class McpPolicyProjection {
     }
 
     const policy = this.policyFor(sessionId)
-    const tools = agent.ctx.get('tools') as ToolsService | undefined
-    if (!tools) return
-
-    this.installRestriction(agent, tools, policy, this.registeredToolNames())
+    // agent.ctx is an external fiber without this plugin's inject declarations,
+    // so direct service property reads throw under Cordis 4.3; use .get().
+    const agentTools = agent.ctx.get('tools')
+    if (agentTools) this.installRestriction(agent, agentTools, policy)
     this.syncSections(agent, policy)
     this.mountInBackground(policy)
   }
@@ -246,18 +244,14 @@ export class McpPolicyProjection {
     if (this.repainting) return
     this.repainting = true
     try {
-      // The registry view is scope-independent (it walks the root `ctx.tools`),
-      // so walk it once for the whole repaint rather than once per agent.
-      const registeredNames = this.registeredToolNames()
       for (const agent of Array.from(this.projections.keys())) {
         const sessionId = this.sessionIdOf(agent)
-        const tools = agent.ctx.get('tools') as ToolsService | undefined
-        if (!tools) continue
         if (force && sessionId) {
           this.policies.delete(sessionId)
         }
         const policy = this.policyFor(sessionId)
-        this.installRestriction(agent, tools, policy, registeredNames)
+        const agentTools = agent.ctx.get('tools')
+        if (agentTools) this.installRestriction(agent, agentTools, policy)
         this.syncSections(agent, policy)
         this.mountInBackground(policy)
       }
@@ -271,10 +265,9 @@ export class McpPolicyProjection {
     agent: Agent,
     tools: ToolsService,
     policy: McpPolicy,
-    registeredNames: string[],
   ): void {
     const projection = this.projectionFor(agent)
-    const deny = this.denySetFor(policy, registeredNames).sort()
+    const deny = this.denySetFor(policy).sort()
     const denyKey = deny.length > 0 ? deny.join('\u0000') : undefined
 
     if (denyKey === projection.denyKey) return
@@ -287,8 +280,7 @@ export class McpPolicyProjection {
     try {
       projection.disposeRestrict = tools.restrict({ deny })
     } catch (err: unknown) {
-      // `restrict()` rejects unknown names. Treat a failure as "no restriction"
-      // rather than breaking the agent; the root guard still gates execution.
+      // A failure here still leaves the root guard as the execution backstop.
       projection.denyKey = undefined
       console.warn(
         '[session-settings] [MCP-POLICY] restrict() rejected the deny set; falling back to the execution guard only:',
@@ -305,8 +297,7 @@ export class McpPolicyProjection {
    * name for that scope alone, and an empty text contributes nothing.
    */
   private syncSections(agent: Agent, policy: McpPolicy): void {
-    const systemPrompt = agent.ctx.get('systemPrompt') as
-      SystemPromptService | undefined
+    const systemPrompt = agent.ctx.get('systemPrompt')
     if (!systemPrompt) return
 
     const projection = this.projectionFor(agent)
@@ -358,17 +349,6 @@ export class McpPolicyProjection {
     return `## MCP resource servers\n\nUse list_mcp_resources, list_mcp_resource_templates, or read_mcp_resource with one of these names as the server argument: ${JSON.stringify(names)}.`
   }
 
-  /** Every registered name the agent would otherwise inherit, from the unscoped root view. */
-  private registeredToolNames(): string[] {
-    const tools = this.toolsService()
-    if (!tools) return []
-    try {
-      return tools.getAll().map((tool) => tool.name)
-    } catch {
-      return []
-    }
-  }
-
   /**
    * Enabled ids that actually name a configured server.
    *
@@ -388,20 +368,19 @@ export class McpPolicyProjection {
   /**
    * Names to deny.
    *
-   * Intersected with the registry's own view so `restrict()` never sees an
-   * unknown name: a server that failed to mount contributes no tools, and
-   * denying a name that was never registered would throw.
+   * Built from the manager's known names plus the shared resource tools, NOT
+   * intersected with `ctx.tools.getAll()`: `restrict({ deny })` accepts
+   * unregistered names, and under a PTC root `getAll()` returns only
+   * `run_code`, so intersecting would miss every MCP tool.
    */
-  private denySetFor(policy: McpPolicy, registeredNames: string[]): string[] {
+  private denySetFor(policy: McpPolicy): string[] {
     const deny: string[] = []
-    for (const name of registeredNames) {
-      if (RESOURCE_TOOLS.has(name)) {
-        // Resource tools address a server by argument, so they cannot be filtered
-        // per server here. Hide them entirely when no reachable server is enabled.
-        if (this.resolvableEnabled(policy).size === 0) deny.push(name)
-        continue
-      }
-      if (!this.manager.isMcpTool(name)) continue
+    // Resource tools address a server by argument, so they cannot be filtered
+    // per server here. Hide them entirely when no reachable server is enabled.
+    if (this.resolvableEnabled(policy).size === 0) {
+      for (const name of RESOURCE_TOOLS) deny.push(name)
+    }
+    for (const name of this.manager.knownToolNames()) {
       if (this.denyMcpToolName(name, policy) !== undefined) deny.push(name)
     }
     return deny
@@ -520,10 +499,6 @@ export class McpPolicyProjection {
     return (
       resolveAgentSessionId(agent, this.ctx) ?? agent.session?.id ?? agent.id
     )
-  }
-
-  private toolsService(): ToolsService | undefined {
-    return this.ctx.get('tools') as ToolsService | undefined
   }
 }
 

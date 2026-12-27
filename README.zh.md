@@ -6,7 +6,7 @@
 
 支持在 Web 界面中为各个会话独立或全局统一配置：
 1. **子代理模型与思考等级**：包含 `subagent`、`subagent_fork`、`workflow` 等调用的底层模型（Provider / Model）与推理思考等级（Reasoning Effort）。
-2. **MCP 服务器集中管理**：在设置左侧栏独立管理 Model Context Protocol (MCP) 服务器，支持 2 阶段兼容性探测、自动协议降级接入、工具列表查看与入参检查，以及资源与提示词的只读浏览。
+2. **MCP 服务器集中管理**：在插件管理组件设置页（`plugins.row.config`）集中管理 Model Context Protocol (MCP) 服务器，支持 2 阶段兼容性探测、自动协议降级接入、工具列表查看与入参检查，以及资源与提示词的只读浏览。
 3. **会话级 MCP 工具细粒度控制**：为特定会话按需启用/禁用 MCP 服务及单独禁用指定工具，或选择跟随全局默认。
 4. **会话级 Skill（技能）启停与管控**：支持为各个会话单独启用/禁用内置、用户及项目 Skill，自动过滤提示词 `<available_skills>` 目录与快捷指令，严格阻断已禁用技能的执行。
 
@@ -31,8 +31,8 @@
 
 ## 功能特性
 
-- **设置侧边栏独立入口**：位于 Web 界面「设置」左侧导航栏一级菜单（专属图标），一键直达 MCP 服务器集中管理。
-- **会话独立 Tab 标签页**：位于会话详情页右侧顶部（轨迹旁），方便针对当前会话进行通用设置、模型、MCP、技能与沙箱目录配置。
+- **插件管理组件设置入口**：全局 MCP 服务器管理位于插件组件的 `plugins.row.config` 设置页（键 `@local/dsh-session-settings#session-settings`，不再挂在设置侧栏），并提供 `icon.svg` 图标与双语 `meta.detail` 插件详情文档元数据（`README.md` / `README.zh.md`）。
+- **会话设置界面**：单行紧凑顶部栏（含完整 Session ID 一键复制 chip、工作区 chip 与会话/工作区/全局作用域切换）、精致的左侧五域边栏（通用、子代理模型、MCP、技能、沙箱；窄容器下退化为单行横向导航）、紧凑列表、脏态保存条与弹窗编辑。
 - **Fork 时自动复制配置**：在「通用」页签提供开关（默认开启，支持全局 → 工作区 → 会话三层作用域覆盖）。普通分叉、旁路对话及回溯分叉（不含子代理分叉）创建新会话时，自动将源会话的显式配置深拷贝至新会话。
 - **开关式子代理控制**：三个显式开关——允许 Agent 选择子代理模型、替换 subagent fork 的模型、指定子代理模型与思考等级。
 - **即时动态生效**：配置保存后对下一次子代理调用、MCP 工具执行及技能调用立即生效，无需重启服务或刷新页面。
@@ -66,9 +66,9 @@
 
 | 插件分支 | 兼容的 DeepSeek Harness (DSH) 主线版本 | 架构与机制支持 |
 | :--- | :--- | :--- |
-| **`main` 分支** | **`>= 0.3.0-rc.1`** | 原生对齐 **Session Format V4**、**Cordis 4.2**、`@modelcontextprotocol/client` 2.2.0、`ctx.mcpClientHost` 服务挂载（仅 `stdio` 与 `streamable-http`，支持 `waiting-authorization` 状态）、`tools.getAll()`、`remote.models.catalog()`、全局子代理配置只读联动 `ctx.subagentModelSelection`、React 19 与 `ui-primitives@0.3.0-rc.1`（`/client` 入口）。 |
+| **`main` 分支** | **`^0.4.0-rc.1`** | 原生对齐 **Session Format V4**、**Cordis 4.3**、`@modelcontextprotocol/client` 2.2.0、`ctx.mcpClientHost` 服务挂载（仅 `stdio` 与 `streamable-http`，支持 `waiting-authorization` 状态）、`tools.restrict({ deny })`（不与 `getAll()` 求交）、父路由 `parent.model.current()`、`remote.models.catalog()`、全局子代理配置只读联动 `ctx.subagentModelSelection`、React 19 与自建 `src/client/ui/` 组件库（`.dsh-ss-*` 前缀、100% `--dsw-*` token，不依赖 `dsh-client-ui-primitives`）。 |
 
-> **⚠️ 注意**：本插件的 `main` 分支仅针对 DSH 0.3.0-rc.1 及以上主线版本原生对齐，**不保留任何向下兼容垫片**，不支持更早的 DSH 版本线。兼容性在两处声明：宿主优先读 `engines.dsh`（自 DSH 0.2.1-alpha.3 起，自身声明了 `engines.dsh` 时它单独裁决，`@deepseek-ai/dsh` peer 区间被忽略），`peerDependencies` 则是包管理器的后备。因此不兼容的宿主会直接拒绝加载本插件，而不是加载出半可用状态。
+> **⚠️ 注意**：本插件的 `main` 分支仅针对 DSH `^0.4.0-rc.1` 原生对齐，**不保留任何向下兼容垫片**，不支持更早的 DSH 版本线。兼容性在两处声明：宿主优先读 `engines.dsh`（自 DSH 0.2.1-alpha.3 起，自身声明了 `engines.dsh` 时它单独裁决，`@deepseek-ai/dsh` peer 区间被忽略），`peerDependencies` 则是包管理器的后备。因此不兼容的宿主会直接拒绝加载本插件，而不是加载出半可用状态。
 
 ---
 

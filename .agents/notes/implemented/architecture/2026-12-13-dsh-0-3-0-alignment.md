@@ -37,3 +37,4 @@ DSH 0.3.0-rc.1 引入多项服务端、契约与浏览器侧破坏性变更，�
 - `0.3.0-rc.1` 以下宿主直接被 `engines.dsh` 拒绝加载，不存在半可用状态。
 - 全局子代理模型配置收敛到宿主官方页面，插件不再维护平行全局表单；历史 `sse` MCP 配置需用户改为 `streamable-http`。
 - `lib/client.js` 通过 `/client` 子路径与 `dsh-client-modules` 解析契约一致，构建与离线类型检查在 React 19 下零报错。
+- 后续 `0.4.0-rc.1` 升级已推进本文部分结论，见 [DSH 0.4.0-rc.1 升级对齐与兄弟插件设计语言统一](2026-12-27-dsh-0-4-0-alignment-and-design-language.md)。

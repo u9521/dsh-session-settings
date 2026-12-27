@@ -142,6 +142,17 @@ export class McpManager {
   }
 
   /**
+   * Every public MCP tool name this manager currently knows about.
+   *
+   * The MCP policy projection builds its deny set from these names rather than
+   * intersecting with `ctx.tools.getAll()`: under a PTC root that returns
+   * only `run_code`, so deriving denials from it misses every MCP tool.
+   */
+  public knownToolNames(): string[] {
+    return Array.from(this.toolMeta.keys())
+  }
+
+  /**
    * Check if a tool is an MCP tool managed by this plugin.
    */
   public isMcpTool(publicName: string): boolean {
@@ -156,15 +167,6 @@ export class McpManager {
    * identity that decides whether a remount is needed.
    */
   private mountConfigOf(server: GlobalMcpServerConfig): McpClientHostConfig {
-    if (
-      server.transport !== 'stdio' &&
-      server.transport !== 'streamable-http'
-    ) {
-      throw new Error(
-        `Unsupported MCP transport "${String(server.transport)}": SSE is no longer supported; reconfigure as "streamable-http".`,
-      )
-    }
-
     const baseConfig = {
       serverName: server.id,
       toolCallTimeoutMs: server.toolCallTimeoutMs ?? 60000,
@@ -229,19 +231,13 @@ export class McpManager {
   ): Promise<boolean> {
     await this.unmountOfficialClient(server.id)
 
-    const host = this.ctx.get('mcpClientHost')
-    if (!host) {
-      this.recordMountError(
-        server.id,
-        new Error('mcpClientHost service is not available in this Host.'),
-      )
-      return false
-    }
-
     try {
       const rawConfig = this.mountConfigOf(server)
-      const validatedConfig = host.validate(rawConfig, ['mcp', server.id])
-      const instance = host.mount(validatedConfig)
+      const validatedConfig = this.ctx.mcpClientHost.validate(rawConfig, [
+        'mcp',
+        server.id,
+      ])
+      const instance = this.ctx.mcpClientHost.mount(validatedConfig)
 
       this.instances.set(server.id, instance)
       this.mountedConfigKeys.set(server.id, this.canonical(rawConfig))

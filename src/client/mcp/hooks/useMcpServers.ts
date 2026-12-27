@@ -1,22 +1,34 @@
 import * as React from 'react'
 import {
   type GlobalMcpServerConfig,
+  type McpServerView,
+  type NotifyFn,
+  type TranslateFn,
   API_ENDPOINTS,
   API_METHODS,
 } from '../../types/index.ts'
 import { probeServer, serverPatch } from '../discovery.ts'
+import { toMcpServerView } from '../../utils/mcpDiscovery.ts'
 
-export function useMcpServers(
-  t: (key: string, vars?: Record<string, string | number>) => string,
-) {
-  const [servers, setServers] = React.useState<GlobalMcpServerConfig[]>([])
+export type UseMcpServersResult = ReturnType<typeof useMcpServers>
+
+/**
+ * Server list CRUD and connection-test state for the MCP settings surface.
+ *
+ * Deletion is an explicit three-step flow — `requestDelete` opens the confirm
+ * dialog (`pendingDeleteServer`), `confirmDelete` performs the request, and
+ * `cancelDelete` dismisses it. No native browser confirm dialog is ever called.
+ *
+ * All failure/success copy comes from `t`. When `notify` is supplied, results
+ * are also mirrored to the host toast surface; inline state (`error`,
+ * `successMsg`, `testResults`) is maintained in parallel for embedded banners.
+ */
+export function useMcpServers(t: TranslateFn, notify?: NotifyFn) {
+  const [servers, setServers] = React.useState<McpServerView[]>([])
   const [loading, setLoading] = React.useState<boolean>(true)
   const [error, setError] = React.useState<string>('')
   const [successMsg, setSuccessMsg] = React.useState<string>('')
 
-  // One owner for the expiring success notice: every handler just sets the text
-  // and this effect arms the clear. Previously each handler carried its own
-  // setTimeout, so a handler that forgot one left the banner up forever.
   React.useEffect(() => {
     if (!successMsg) return
     const timer = setTimeout(() => setSuccessMsg(''), 3000)
@@ -29,138 +41,194 @@ export function useMcpServers(
     Record<string, { ok: boolean; message: string }>
   >({})
 
-  const loadServers = React.useCallback(async () => {
+  // Pending delete confirmation state
+  const [pendingDeleteServer, setPendingDeleteServer] =
+    React.useState<McpServerView | null>(null)
+  const [deleting, setDeleting] = React.useState<boolean>(false)
+
+  const loadServers = React.useCallback(async (): Promise<void> => {
     setLoading(true)
     setError('')
     try {
       const res = await fetch(API_ENDPOINTS.mcpServersList)
-      if (res.ok) {
-        const data = (await res.json()) as {
-          ok?: boolean
-          servers?: GlobalMcpServerConfig[]
-        }
-        if (data.ok && Array.isArray(data.servers)) {
-          setServers(data.servers)
-        }
+      const data = (await res.json()) as {
+        ok?: boolean
+        servers?: McpServerView[]
+        error?: string
+      }
+      if (res.ok && data?.ok && Array.isArray(data.servers)) {
+        setServers(data.servers.map(toMcpServerView))
       } else {
-        setError(`Failed to load MCP servers: ${res.statusText}`)
+        const detail = data?.error || res.statusText || String(res.status)
+        const message = t('mcpServers.loadFailed') + detail
+        setError(message)
+        notify?.(message, false)
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err))
+      const message =
+        t('mcpServers.loadFailed') +
+        (err instanceof Error ? err.message : String(err))
+      setError(message)
+      notify?.(message, false)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [t, notify])
 
   React.useEffect(() => {
-    loadServers()
+    void loadServers()
   }, [loadServers])
 
-  // Delete server
-  const handleDelete = async (server: GlobalMcpServerConfig) => {
-    const confirmText = t('mcpServers.notices.deleteConfirm', {
-      name: server.name || server.id,
-    })
-    if (!window.confirm(confirmText)) return
+  /** Open the delete confirmation dialog for `server`. */
+  const requestDelete = React.useCallback((server: McpServerView) => {
+    setPendingDeleteServer(server)
+  }, [])
 
+  /** Dismiss the delete confirmation dialog without deleting. */
+  const cancelDelete = React.useCallback(() => {
+    if (deleting) return
+    setPendingDeleteServer(null)
+  }, [deleting])
+
+  /** Execute the pending deletion; resolves true when the server was removed. */
+  const confirmDelete = React.useCallback(async (): Promise<boolean> => {
+    const target = pendingDeleteServer
+    if (!target || deleting) return false
+    setDeleting(true)
+    setError('')
     try {
       const res = await fetch(API_ENDPOINTS.mcpServersRm, {
         method: API_METHODS.mcpServersRm,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: server.id }),
+        body: JSON.stringify({ id: target.id }),
       })
-      if (res.ok) {
-        const data = (await res.json()) as { ok?: boolean }
-        if (data.ok) {
-          setServers((prev) => prev.filter((s) => s.id !== server.id))
-          setSuccessMsg(t('mcpServers.notices.deleted'))
+      const data = (await res.json()) as { ok?: boolean; error?: string }
+      if (res.ok && data.ok) {
+        setServers((prev) => prev.filter((s) => s.id !== target.id))
+        setPendingDeleteServer(null)
+        const message = t('mcpServers.notices.deleted')
+        setSuccessMsg(message)
+        notify?.(message, true)
+        return true
+      }
+      const message =
+        t('mcpServers.notices.deleteFailed') +
+        (data?.error ? `: ${data.error}` : '')
+      setError(message)
+      notify?.(message, false)
+      return false
+    } catch (err: unknown) {
+      const message =
+        t('mcpServers.notices.deleteFailed') +
+        (err instanceof Error ? err.message : String(err))
+      setError(message)
+      notify?.(message, false)
+      return false
+    } finally {
+      setDeleting(false)
+    }
+  }, [pendingDeleteServer, deleting, t, notify])
+
+  /** Test a server connection from a card (or probe payload). */
+  const handleTest = React.useCallback(
+    async (server: Partial<GlobalMcpServerConfig>): Promise<void> => {
+      const id = server.id || 'form_test'
+      setTestingId(id)
+      try {
+        const probe = await probeServer(server)
+        const ok = probe.ok
+        const name = server.name || server.id || ''
+        const message =
+          probe.status === 'starting'
+            ? t('mcpServers.notices.remountStarting', { name })
+            : probe.message ||
+              (ok
+                ? t('mcpServers.notices.connectionOk')
+                : t('mcpServers.notices.connectionFailed'))
+        setTestResults((prev) => ({
+          ...prev,
+          [id]: { ok, message },
+        }))
+        if (probe.ok && probe.discovery && server.id) {
+          const patch = serverPatch(probe.discovery)
+          setServers((prev) =>
+            prev.map((s) => (s.id === server.id ? { ...s, ...patch } : s)),
+          )
+        }
+        notify?.(message, ok)
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err)
+        setTestResults((prev) => ({
+          ...prev,
+          [id]: { ok: false, message },
+        }))
+        notify?.(message, false)
+      } finally {
+        setTestingId(null)
+      }
+    },
+    [t, notify],
+  )
+
+  /** Save a server payload directly (supports rename via optional originalId). */
+  const executeSave = React.useCallback(
+    async (
+      payload: GlobalMcpServerConfig,
+      originalId?: string,
+    ): Promise<{ ok: true } | { ok: false; error: string }> => {
+      try {
+        const isEdit = Boolean(
+          originalId || servers.some((s) => s.id === payload.id),
+        )
+        const endpoint = isEdit
+          ? API_ENDPOINTS.mcpServersEdit
+          : API_ENDPOINTS.mcpServersAdd
+
+        const res = await fetch(endpoint, {
+          method: isEdit
+            ? API_METHODS.mcpServersEdit
+            : API_METHODS.mcpServersAdd,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ server: payload, originalId }),
+        })
+        const data = (await res.json()) as {
+          ok?: boolean
+          server?: GlobalMcpServerConfig | McpServerView
+          error?: string
+        }
+        if (res.ok && data.ok && data.server) {
+          const savedServer = toMcpServerView(data.server)
+          const oldKey = originalId || savedServer.id
+          setServers((prev) => {
+            const exists = prev.some((s) => s.id === oldKey)
+            if (exists) {
+              return prev.map((s) => (s.id === oldKey ? savedServer : s))
+            }
+            return [...prev, savedServer]
+          })
+          const message = t('mcpServers.notices.saved')
+          setSuccessMsg(message)
+          notify?.(message, true)
+          return { ok: true }
+        }
+        const detail = data?.error
+        const message =
+          t('mcpServers.notices.saveFailed') + (detail ? `: ${detail}` : '')
+        notify?.(message, false)
+        return { ok: false, error: detail || message }
+      } catch (err: unknown) {
+        const message =
+          t('mcpServers.notices.saveFailed') +
+          (err instanceof Error ? err.message : String(err))
+        notify?.(message, false)
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
         }
       }
-    } catch (err: unknown) {
-      setError(
-        t('mcpServers.notices.error') +
-          (err instanceof Error ? err.message : String(err)),
-      )
-    }
-  }
-
-  // Test connection from card
-  const handleTest = async (server: Partial<GlobalMcpServerConfig>) => {
-    const id = server.id || 'form_test'
-    setTestingId(id)
-    try {
-      const probe = await probeServer(server)
-      setTestResults((prev) => ({
-        ...prev,
-        [id]: {
-          ok: probe.ok,
-          message: probe.message || (probe.ok ? 'Connection OK' : 'Failed'),
-        },
-      }))
-      if (probe.ok && server.id && probe.discovery) {
-        const patch = serverPatch(probe.discovery)
-        setServers((prev) =>
-          prev.map((s) => (s.id === server.id ? { ...s, ...patch } : s)),
-        )
-      }
-    } catch (err: unknown) {
-      setTestResults((prev) => ({
-        ...prev,
-        [id]: {
-          ok: false,
-          message: err instanceof Error ? err.message : String(err),
-        },
-      }))
-    } finally {
-      setTestingId(null)
-    }
-  }
-
-  // Save server payload directly (supports rename via optional originalId)
-  const executeSave = async (
-    payload: GlobalMcpServerConfig,
-    originalId?: string,
-  ) => {
-    try {
-      const isEdit = Boolean(
-        originalId || servers.some((s) => s.id === payload.id),
-      )
-      const endpoint = isEdit
-        ? API_ENDPOINTS.mcpServersEdit
-        : API_ENDPOINTS.mcpServersAdd
-
-      const res = await fetch(endpoint, {
-        method: isEdit ? API_METHODS.mcpServersEdit : API_METHODS.mcpServersAdd,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ server: payload, originalId }),
-      })
-      const data = (await res.json()) as {
-        ok?: boolean
-        server?: GlobalMcpServerConfig
-        error?: string
-      }
-      if (res.ok && data.ok && data.server) {
-        const savedServer: GlobalMcpServerConfig = data.server
-        const oldKey = originalId || savedServer.id
-        setServers((prev) => {
-          const exists = prev.some((s) => s.id === oldKey)
-          if (exists) {
-            return prev.map((s) => (s.id === oldKey ? savedServer : s))
-          }
-          return [...prev, savedServer]
-        })
-        setSuccessMsg(t('mcpServers.notices.saved'))
-        return { ok: true }
-      } else {
-        return { ok: false, error: data.error || 'Failed to save server' }
-      }
-    } catch (err: unknown) {
-      return {
-        ok: false,
-        error: err instanceof Error ? err.message : String(err),
-      }
-    }
-  }
+    },
+    [servers, t, notify],
+  )
 
   return {
     servers,
@@ -171,7 +239,11 @@ export function useMcpServers(
     successMsg,
     setSuccessMsg,
     loadServers,
-    handleDelete,
+    pendingDeleteServer,
+    deleting,
+    requestDelete,
+    cancelDelete,
+    confirmDelete,
     handleTest,
     testingId,
     testResults,

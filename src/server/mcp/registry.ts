@@ -19,6 +19,7 @@ import type {
   McpCachedView,
   McpImportSkip,
   McpReconnectConfig,
+  McpServerView,
   McpServerStore,
   McpTestResult,
   McpTransportType,
@@ -128,7 +129,7 @@ export function normalizeServer(
     }
   }
 
-  const disabledTools = Array.isArray(incoming.disabledTools)
+  const disabledTools = incoming.disabledTools
     ? Array.from(
         new Set(
           incoming.disabledTools
@@ -167,10 +168,8 @@ export function normalizeServer(
         : existing?.maxInstructionBytes,
     reconnect: reconnect ?? existing?.reconnect,
     disabledTools:
-      Array.isArray(disabledTools) && disabledTools.length > 0
-        ? disabledTools
-        : undefined,
-    tools: Array.isArray(incoming.tools) ? incoming.tools : existing?.tools,
+      disabledTools && disabledTools.length > 0 ? disabledTools : undefined,
+    tools: incoming.tools ?? existing?.tools,
     toolDetails: incoming.toolDetails ?? existing?.toolDetails,
     // Cached discovery lists ride through every edit so a rename or a settings
     // change cannot silently drop them; the panel would otherwise show an empty
@@ -290,7 +289,7 @@ function entryToConfig(
 /**
  * Map the document's `type` onto this plugin's two supported transports.
  *
- * Only `stdio` and `http` (Streamable HTTP) are supported in DSH 0.3.0-rc.1;
+ * Only `stdio` and `http` (Streamable HTTP) are supported in DSH 0.4.0-rc.1;
  * `sse` and `ws` are refused cleanly so the user sees why the entry skipped.
  */
 function transportOf(
@@ -391,7 +390,7 @@ export class McpServerRegistry {
   }
 
   /** The client-facing list: heavy fields reduced to counts, runtime attached. */
-  public list(): GlobalMcpServerConfig[] {
+  public list(): McpServerView[] {
     return Object.values(this.current().servers).map((s) => {
       const {
         toolDetails: _toolDetails,
@@ -403,21 +402,17 @@ export class McpServerRegistry {
         disabledTools,
         ...rest
       } = s
-      const server = {
+      const server: McpServerView = {
         ...rest,
-        tools: Array.isArray(tools) ? tools.length : 0,
-        disabledTools: Array.isArray(disabledTools) ? disabledTools.length : 0,
+        toolCount: tools?.length ?? 0,
+        disabledToolCount: disabledTools?.length ?? 0,
         // Counts replace the full arrays on the list response; the detail arrays
         // are served by `cacheView` for the one server a panel opens.
-        resourceCount: Array.isArray(resourceDetails)
-          ? resourceDetails.length
-          : 0,
-        resourceTemplateCount: Array.isArray(resourceTemplateDetails)
-          ? resourceTemplateDetails.length
-          : 0,
-        promptCount: Array.isArray(promptDetails) ? promptDetails.length : 0,
+        resourceCount: resourceDetails?.length ?? 0,
+        resourceTemplateCount: resourceTemplateDetails?.length ?? 0,
+        promptCount: promptDetails?.length ?? 0,
         capabilities,
-      } as GlobalMcpServerConfig
+      }
       if (this.deps.manager) {
         server.runtime = this.deps.manager.getServerStatus(s.id)
       }
@@ -426,7 +421,7 @@ export class McpServerRegistry {
   }
 
   /** The sanitized list entry for one server, or undefined. */
-  public find(id: string): GlobalMcpServerConfig | undefined {
+  public find(id: string): McpServerView | undefined {
     return this.list().find((s) => s.id === id)
   }
 
@@ -442,12 +437,14 @@ export class McpServerRegistry {
     return {
       ok: true,
       tools: s.tools || [],
+      toolCount: s.tools?.length ?? 0,
       toolDetails: s.toolDetails || [],
       resourceDetails: s.resourceDetails || [],
       resourceTemplateDetails: s.resourceTemplateDetails || [],
       promptDetails: s.promptDetails || [],
       capabilities: s.capabilities,
-      disabledTools: Array.isArray(s.disabledTools) ? s.disabledTools : [],
+      disabledTools: s.disabledTools ?? [],
+      disabledToolCount: s.disabledTools?.length ?? 0,
       serverInfo: s.serverInfo,
       detectedTransport: s.detectedTransport,
     }

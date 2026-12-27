@@ -1,2 +1,6 @@
-export * from './SessionSettingsHeroChip.ts'
-export { default } from './SessionSettingsHeroChip.ts'
+export {
+  SessionSettingsHeroChip,
+  HERO_CHIP_STYLES,
+  type SessionSettingsHeroChipProps,
+} from './SessionSettingsHeroChip.tsx'
+export { default } from './SessionSettingsHeroChip.tsx'

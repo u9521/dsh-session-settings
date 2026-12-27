@@ -16,29 +16,29 @@ import { SandboxTemplateRegistry } from './sandbox/templates.ts'
 import { builtinTemplateNames } from '../shared/sandboxTemplateLabels.ts'
 import { PolicyBus } from './common/policy-bus.ts'
 export const name = 'session-settings'
-// `connection` is required rather than optional: it is the only carrier that
-// applies the Host/Origin fence and browser authentication. Registering these
-// routes on `webServer` directly would bypass that gate, so a profile without
-// the carrier must fail to load this plugin instead of serving them unguarded.
-export const inject = ['connection', 'mcpClientHost']
+// Core host services this plugin requires. `subagentModelSelection` is the
+// only optional composition dependency and is read through `ctx.get(...)`.
+// A profile missing a required service must fail to load this plugin instead
+// of serving routes behind no Host/Origin fence.
+export const inject = [
+  'connection',
+  'mcpClientHost',
+  'storageDomain',
+  'sandboxPolicy',
+  'systemPrompt',
+  'tools',
+  'skills',
+  'agents',
+  'agentPresets',
+  'sessions',
+  'sessionData',
+  'sessionPersistence',
+  'workspaceRegistry',
+]
 
-export function apply(ctx: Context): void {
-  applyWithStores(ctx)
-}
-
-/**
- * Wire the plugin once the two configuration domains are open.
- *
- * Opening is asynchronous and needs `ctx.storageDomain`, which may not be
- * mounted when `apply` runs: composition row order carries no load semantics,
- * so the work is deferred through `inject`. A domain that fails to open leaves
- * the plugin unloaded, which is the loud failure the old file reader never had.
- */
-function applyWithStores(ctx: Context): void {
-  ctx.inject(['storageDomain'], async (scoped: Context) => {
-    const stores = await openStores(scoped)
-    mount(scoped, stores)
-  })
+export async function apply(ctx: Context): Promise<void> {
+  const stores = await openStores(ctx)
+  mount(ctx, stores)
 }
 
 function mount(ctx: Context, stores: OpenStores): void {
@@ -100,57 +100,56 @@ function mount(ctx: Context, stores: OpenStores): void {
     void skillPolicyProjection.notifyPolicyChanged().catch(() => {})
   })
 
-  const connection = ctx.get('connection')
-  if (connection) {
-    const unregisterMcp = registerMcpRoutes(
-      connection,
-      new McpServerRegistry({
-        getStore: getMcpStore,
-        manager: mcpManager,
-        getSessionSettingsStore,
-        persistSessionSettings: stores.persistSessionSettings,
-        persistMcpServers: stores.persistMcpServers,
-        invalidate: invalidatePolicies,
-      }),
-    )
-    const unregisterSessionSettings = registerSessionSettingsRoutes(
-      ctx,
-      connection,
-      getSessionSettingsStore,
-      stores.persistSessionSettings,
-      invalidatePolicies,
-      (sessionId) => sandboxInterceptor.capabilityFor(sessionId),
-      (sessionId) => sandboxInterceptor.skippedFor(sessionId),
-      (sessionId) => skillPolicyProjection.failuresForSession(sessionId),
-    )
-    const unregisterSkills = registerSkillsRoutes(
-      ctx,
-      connection,
-      getSessionSettingsStore,
-    )
-    const unregisterSandboxTemplates = registerSandboxTemplateRoutes(
-      connection,
-      new SandboxTemplateRegistry({
-        getStore: () => stores.sandboxTemplates,
-        persist: stores.persistSandboxTemplates,
-      }),
-      // Names the built-in presets render as, so a user preset cannot shadow
-      // one on the button row. Both languages are reserved: the panel renders
-      // in one language and the store is shared, so a name taken in the other
-      // language is still a collision waiting for a locale switch.
-      builtinTemplateNames,
-    )
+  const connection = ctx.connection
 
-    ctx.effect(() => {
-      // The carrier returns async disposers; Cordis effects accept a promise.
-      return async () => {
-        await unregisterMcp()
-        await unregisterSessionSettings()
-        await unregisterSkills()
-        await unregisterSandboxTemplates()
-      }
-    }, 'session-settings: authenticated api routes')
-  }
+  const unregisterMcp = registerMcpRoutes(
+    connection,
+    new McpServerRegistry({
+      getStore: getMcpStore,
+      manager: mcpManager,
+      getSessionSettingsStore,
+      persistSessionSettings: stores.persistSessionSettings,
+      persistMcpServers: stores.persistMcpServers,
+      invalidate: invalidatePolicies,
+    }),
+  )
+  const unregisterSessionSettings = registerSessionSettingsRoutes(
+    ctx,
+    connection,
+    getSessionSettingsStore,
+    stores.persistSessionSettings,
+    invalidatePolicies,
+    (sessionId) => sandboxInterceptor.capabilityFor(sessionId),
+    (sessionId) => sandboxInterceptor.skippedFor(sessionId),
+    (sessionId) => skillPolicyProjection.failuresForSession(sessionId),
+  )
+  const unregisterSkills = registerSkillsRoutes(
+    ctx,
+    connection,
+    getSessionSettingsStore,
+  )
+  const unregisterSandboxTemplates = registerSandboxTemplateRoutes(
+    connection,
+    new SandboxTemplateRegistry({
+      getStore: () => stores.sandboxTemplates,
+      persist: stores.persistSandboxTemplates,
+    }),
+    // Names the built-in presets render as, so a user preset cannot shadow
+    // one on the button row. Both languages are reserved: the panel renders
+    // in one language and the store is shared, so a name taken in the other
+    // language is still a collision waiting for a locale switch.
+    builtinTemplateNames,
+  )
+
+  ctx.effect(() => {
+    // The carrier returns async disposers; Cordis effects accept a promise.
+    return async () => {
+      await unregisterMcp()
+      await unregisterSessionSettings()
+      await unregisterSkills()
+      await unregisterSandboxTemplates()
+    }
+  }, 'session-settings: authenticated api routes')
 
   ctx.effect(() => {
     return () => mcpManager.dispose()

@@ -1,6 +1,5 @@
 import type {
   SessionsState,
-  SessionInfo,
   WorkspacesState,
   WorkspaceInfo,
 } from '../types/index.ts'
@@ -8,14 +7,11 @@ import type {
 /**
  * Identity resolution for the page a Session-settings surface is rendering.
  *
- * The host exposes neither "current session" nor "recent workspace" as a
- * field, so both are recovered here, in one place, and the hero chip and the
- * view page cannot drift apart:
- *
- * - "current session" is the row the main view retains (`retainedBy.mainView`),
- *   which is exactly how the official `dsh-client-ui-session` picks it.
- * - "recent workspace" is derived from member-session recency, which is exactly
- *   the host's own `recentWorkspace()` rule.
+ * "Current session" is the row the main view retains (`retainedBy.mainView`),
+ * which is exactly how the official `dsh-client-ui-session` picks it. A
+ * session belongs to a workspace ONLY through `workspace.sessionIds`: cwd
+ * matching and recency guesses were removed because several workspaces can
+ * share one folder and a session with no membership belongs to no workspace.
  */
 
 /** The row the main view currently retains. */
@@ -23,59 +19,19 @@ export function resolveMainSessionId(
   sessions?: SessionsState,
 ): string | undefined {
   const byId = sessions?.byId
-  if (byId) {
-    // Exactly the official `dsh-client-ui-session` fallback: the first row the
-    // main view retains, in host list order. A switch retains the incoming
-    // session and releases the outgoing one in the same synchronous step, so
-    // this never observes two holders and needs no remembered preference.
-    for (const id of Object.keys(byId)) {
-      if ((byId[id]?.retainedBy?.mainView ?? 0) > 0) return id
-    }
+  if (!byId) return undefined
+  // Prefer the host list order when present; a switch retains the incoming
+  // session and releases the outgoing one in the same synchronous step.
+  const orderedIds = Array.isArray(sessions?.ids)
+    ? [...sessions.ids, ...Object.keys(byId)]
+    : Object.keys(byId)
+  const seen = new Set<string>()
+  for (const id of orderedIds) {
+    if (seen.has(id)) continue
+    seen.add(id)
+    if ((byId[id]?.retainedBy?.mainView ?? 0) > 0) return id
   }
   return undefined
-}
-
-/**
- * Most recently active workspace, mirroring the host's own tie-breaking:
- * latest member-session `updatedAt`, or the workspace's `createdAt` when it
- * holds none, with host order deciding ties.
- *
- * @returns the workspace id, or `undefined` when there is nothing to rank.
- */
-export function resolveRecentWorkspaceId(
-  workspaces?: WorkspacesState,
-  sessions?: SessionsState,
-): string | undefined {
-  const items = workspaces?.items
-  if (!Array.isArray(items) || items.length === 0) return undefined
-
-  const byId = sessions?.byId ?? {}
-  let selected: string | undefined
-  let selectedTime = Number.NEGATIVE_INFINITY
-
-  for (const workspace of items) {
-    const id = workspace?.workspaceId ?? workspace?.id
-    if (!id) continue
-
-    let latest = Number.NEGATIVE_INFINITY
-    for (const sessionId of workspace.sessionIds ?? []) {
-      const updatedAt = byId[sessionId]?.updatedAt
-      if (typeof updatedAt === 'number') latest = Math.max(latest, updatedAt)
-    }
-    if (latest === Number.NEGATIVE_INFINITY) {
-      const created = Date.parse(workspace.createdAt ?? '')
-      latest = Number.isNaN(created) ? Number.NEGATIVE_INFINITY : created
-    }
-
-    // Strictly greater: host order wins ties, so an equal timestamp must not
-    // displace the earlier workspace.
-    if (selected === undefined || latest > selectedTime) {
-      selected = id
-      selectedTime = latest
-    }
-  }
-
-  return selected
 }
 
 /** The inputs one page's workspace resolution depends on. */
@@ -92,52 +48,41 @@ export interface PageWorkspaceInput {
  * Resolve the workspace a Session-settings page belongs to.
  *
  * Priority: an explicitly named workspace, then an explicitly named session's
- * membership, then the main-view session's membership (by `sessionIds`, then by
- * `cwd`), then workspace recency.
+ * `sessionIds` membership, then (only when no `sessionId` prop was given) the
+ * main-view session's `sessionIds` membership.
  *
- * There is deliberately NO "first workspace in the list" fallback. A page that
- * cannot establish a workspace must say so — the workspace tab disables itself
- * and no workspace chip renders — because naming an arbitrary workspace is how
- * a switch came to look like it had been ignored.
+ * There is deliberately NO cwd match, no "first workspace" pick, and no
+ * "most recently active workspace" fallback. A session that belongs to no
+ * workspace yields `undefined` so the UI can say so honestly instead of
+ * silently editing an arbitrary workspace.
  *
  * @returns the owning workspace, or `undefined` when none can be established.
  */
 export function resolvePageWorkspace({
-  sessions,
   workspaces,
   sessionId,
   workspaceId,
+  sessions,
 }: PageWorkspaceInput): WorkspaceInfo | undefined {
   const items = workspaces?.items
   if (!Array.isArray(items) || items.length === 0) return undefined
 
   const byWorkspaceId = (id?: string): WorkspaceInfo | undefined =>
-    id ? items.find((w) => w?.workspaceId === id || w?.id === id) : undefined
+    id ? items.find((w) => w?.workspaceId === id) : undefined
 
   const bySession = (id?: string): WorkspaceInfo | undefined => {
     if (!id) return undefined
-    const member = items.find(
+    return items.find(
       (w) => Array.isArray(w?.sessionIds) && w.sessionIds.includes(id),
     )
-    if (member) return member
-    // A freshly created session can be attached a beat after it is listed, so
-    // fall back to the cwd it was created against.
-    const cwd = sessions?.byId?.[id]?.cwd
-    if (!cwd) return undefined
-    return items.find((w) => w?.path === cwd || w?.cwd === cwd)
   }
 
-  const explicit = byWorkspaceId(workspaceId) ?? bySession(sessionId)
-  if (explicit) return explicit
+  const explicitWorkspace = byWorkspaceId(workspaceId)
+  if (explicitWorkspace) return explicitWorkspace
 
-  const mainId = resolveMainSessionId(sessions)
-  const fromMain = bySession(mainId)
-  if (fromMain) return fromMain
+  // An explicitly named session that belongs to no workspace must NOT borrow
+  // another session's workspace; only sessionless pages consult mainView.
+  if (sessionId) return bySession(sessionId)
 
-  return byWorkspaceId(resolveRecentWorkspaceId(workspaces, sessions))
-}
-
-/** A session row's main-view retention count, or 0 when unknown. */
-export function mainViewRetention(session?: SessionInfo): number {
-  return session?.retainedBy?.mainView ?? 0
+  return bySession(resolveMainSessionId(sessions))
 }

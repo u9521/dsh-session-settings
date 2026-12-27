@@ -4,7 +4,6 @@ import type {
   SessionSettingsStore,
   SkillDefinition,
   SkillPolicyFailure,
-  SkillsService,
 } from '../../types.ts'
 import { resolveEffectiveSkills } from '../session/storage.ts'
 import {
@@ -84,7 +83,9 @@ export class SkillPolicyProjection {
 
   /** Recompute and re-install one agent's shadows. */
   private async refresh(agent: Agent, force = false): Promise<void> {
-    const skills = agent.ctx.get('skills') as SkillsService | undefined
+    // agent.ctx is an external fiber without this plugin's inject declarations,
+    // so direct service property reads throw under Cordis 4.3; use .get().
+    const skills = agent.ctx.get('skills')
     if (!skills) return
 
     const sessionId = resolveAgentSessionId(agent, this.ctx)
@@ -201,8 +202,7 @@ export class SkillPolicyProjection {
     agent: Agent,
     name: string,
   ): Promise<SkillDefinition | undefined> {
-    const registry = this.ctx.get('skills') as SkillsService | undefined
-    if (!registry) return undefined
+    const registry = this.ctx.skills
     const cwd = agent.session?.header?.cwd
     try {
       return await registry.get(name, { cwd, scope: agent })

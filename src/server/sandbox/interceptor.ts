@@ -3,11 +3,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {
   Agent,
   SandboxCapabilityInfo,
-  SandboxPolicyServiceLike,
   SandboxSkippedEntry,
   Session,
   SessionSettingsStore,
-  SystemPromptService,
 } from '../../types.ts'
 import { resolveEffectiveSandbox } from '../session/storage.ts'
 import { resolveWorkspaceForSession } from '../session/resolution.ts'
@@ -90,9 +88,6 @@ export class SandboxInterceptor {
    */
   private readonly tracked = new Set<Session>()
 
-  /** The policy service, resolved once its injection scope is live. */
-  private service: SandboxPolicyServiceLike | undefined
-
   constructor(
     ctx: Context,
     getSessionSettingsStore: () => SessionSettingsStore,
@@ -101,24 +96,14 @@ export class SandboxInterceptor {
     this.getSessionSettingsStore = getSessionSettingsStore
   }
 
-  /**
-   * Bind to the policy service.
-   *
-   * A composition that mounts this plugin without mounting `sandboxPolicy` has
-   * no way to enforce anything, so the injection never fires and the plugin
-   * simply contributes no grants — the panel reports the mode it can resolve.
-   */
+  /** Register the per-session grant bookkeeping and the prompt contribution. */
   public start(): void {
-    this.ctx.inject(['sandboxPolicy'], (scope: Context) => {
-      this.service = scope.get('sandboxPolicy') as SandboxPolicyServiceLike
-      // Cover Agents created before the service activated: `agent/created` ran
-      // while it was absent and could not register anything.
-      void this.applyToLiveSessions().catch(() => {})
-      scope.effect(
-        () => () => this.releaseAll(),
-        'session-settings: sandbox writable roots',
-      )
-    })
+    // Cover Agents created before this plugin mounted.
+    void this.applyToLiveSessions().catch(() => {})
+    this.ctx.effect(
+      () => () => this.releaseAll(),
+      'session-settings: sandbox writable roots',
+    )
 
     this.registerPromptSection()
   }
@@ -138,8 +123,7 @@ export class SandboxInterceptor {
     workspaceRoot: string,
   ): Promise<void> {
     if (!session) return
-    const service = this.service
-    if (!service) return
+    const service = this.ctx.sandboxPolicy
 
     const sessionId = session.id
     const workspaceId = await resolveWorkspaceForSession(this.ctx, sessionId)
@@ -241,10 +225,7 @@ export class SandboxInterceptor {
    */
   public capabilityFor(sessionId?: string): SandboxCapabilityInfo {
     return {
-      effectiveMode:
-        this.effectiveModeFor(sessionId) ??
-        this.service?.defaultMode ??
-        'workspace-write',
+      effectiveMode: this.effectiveModeFor(sessionId),
     }
   }
 
@@ -257,11 +238,10 @@ export class SandboxInterceptor {
    * actually start from.
    *
    * @param sessionId - the session whose mode is asked for.
-   * @returns the mode, or undefined when no policy service is mounted.
+   * @returns the mode.
    */
-  private effectiveModeFor(sessionId?: string): string | undefined {
-    const policy = this.service
-    if (!policy) return undefined
+  private effectiveModeFor(sessionId?: string): string {
+    const policy = this.ctx.sandboxPolicy
     const session = sessionId
       ? (this.trackedSession(sessionId) ?? this.sessionById(sessionId))
       : undefined
@@ -275,7 +255,7 @@ export class SandboxInterceptor {
 
   /** The live Session with this id, from the host's own registry. */
   private sessionById(sessionId: string): Session | undefined {
-    return this.ctx.get('sessions')?.get(sessionId)
+    return this.ctx.sessions.get(sessionId)
   }
 
   /** Configured entries dropped at the last installation for one session. */
@@ -301,8 +281,7 @@ export class SandboxInterceptor {
    * `resolve()`, which is the key the host registers against.
    */
   private async applyToLiveSessions(): Promise<void> {
-    const sessions = this.ctx.get('sessions')
-    if (!sessions) return
+    const sessions = this.ctx.sessions
     for (const session of sessions.list()) {
       const workspaceRoot = session.header.cwd ?? process.cwd()
       try {
@@ -323,28 +302,24 @@ export class SandboxInterceptor {
    * cannot know, which is what each directory is FOR.
    */
   private registerPromptSection(): void {
-    this.ctx.inject(['systemPrompt'], (scope: Context) => {
-      const systemPrompt = scope.get('systemPrompt') as SystemPromptService
-      if (!systemPrompt) return
+    const systemPrompt = this.ctx.systemPrompt
+    const order = systemPrompt.getContextOrder('SANDBOX_POLICY') + 1
 
-      const order = systemPrompt.getContextOrder('SANDBOX_POLICY') + 1
-
-      scope.effect(() => {
-        const dispose = systemPrompt.context({
-          name: 'session-settings:sandbox-allow',
-          order,
-          text: (context) => {
-            const session = context?.agent?.session
-            if (!session) return ''
-            // Synchronous by contract: everything needed was resolved when the
-            // grants were installed, so this reads a snapshot and does no I/O.
-            const grants = this.grants.get(session)
-            return grants ? renderAllowContext(grants.described) : ''
-          },
-        })
-        return () => dispose()
-      }, 'session-settings: sandbox allow context')
-    })
+    this.ctx.effect(() => {
+      const dispose = systemPrompt.context({
+        name: 'session-settings:sandbox-allow',
+        order,
+        text: (context) => {
+          const session = context?.agent?.session
+          if (!session) return ''
+          // Synchronous by contract: everything needed was resolved when the
+          // grants were installed, so this reads a snapshot and does no I/O.
+          const grants = this.grants.get(session)
+          return grants ? renderAllowContext(grants.described) : ''
+        },
+      })
+      return () => dispose()
+    }, 'session-settings: sandbox allow context')
   }
 }
 

@@ -3,7 +3,11 @@ import type {
   GlobalMcpServerConfig,
   McpPromptGetResult,
   McpProbeResult,
+  McpRefreshResult,
+  McpRefreshStatus,
   McpResourceReadResult,
+  McpServerView,
+  TranslateFn,
 } from '../types/index.ts'
 import { API_ENDPOINTS, API_METHODS } from '../types/index.ts'
 import {
@@ -57,37 +61,66 @@ export interface PromptGetState {
   targetName?: string
 }
 
+/** Options for {@link probeServer}. */
+export interface ProbeServerOptions {
+  /**
+   * Also rebuild the official long-lived client for this server. Defaults to
+   * false so a plain discovery test never tears down a live connection.
+   */
+  remount?: boolean
+  signal?: AbortSignal
+}
+
+/** Outcome of one probe request, including any requested remount verdict. */
+export interface ProbeServerOutcome {
+  ok: boolean
+  message?: string
+  discovery?: McpDiscovery
+  /** Structured state of a rebuilt client; `'starting'` is a success state. */
+  status?: McpRefreshStatus
+  /** Sanitized server list row returned by the probe route, when a server id was given. */
+  server?: McpServerView
+  remount?: McpRefreshResult
+}
+
 /**
- * Probe one server over a single connection.
- *
- * The one request every caller shares: the discovery panel, the card's test
- * action, and the form's pre-save check all send the same body and need the
- * same normalized result. What differs is only how a failure is presented, so
- * this returns the outcome and lets the caller decide.
+ * Probe one server over a single connection (optionally remounting its client).
  *
  * @param server - the connection-relevant fields (discovered lists are output).
- * @returns the discovery plus the probe's own ok/message, or a failure.
+ * @param options - pass `{ remount: true }` to also rebuild the official client.
+ * @returns the discovery, probe verdict, and any remount status; never throws.
  */
 export async function probeServer(
   server: Partial<GlobalMcpServerConfig>,
-): Promise<{ ok: boolean; message?: string; discovery?: McpDiscovery }> {
+  options?: ProbeServerOptions,
+): Promise<ProbeServerOutcome> {
   try {
     const res = await fetch(API_ENDPOINTS.mcpServersProbe, {
       method: API_METHODS.mcpServersProbe,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ server }),
+      body: JSON.stringify({
+        server,
+        ...(options?.remount ? { remount: true } : {}),
+      }),
+      ...(options?.signal ? { signal: options.signal } : {}),
     })
     const data = (await res.json()) as McpProbeResult & {
-      ok?: boolean
-      message?: string
+      error?: string
     }
     if (!res.ok || !data?.ok) {
-      return { ok: false, message: data?.message }
+      return {
+        ok: false,
+        message: data?.message || data?.error || undefined,
+        ...(data?.status ? { status: data.status } : {}),
+      }
     }
     return {
       ok: true,
       message: data.message,
       discovery: discoveryFromResponse(data),
+      ...(data.status ? { status: data.status } : {}),
+      ...(data.server ? { server: data.server } : {}),
+      ...(data.remount ? { remount: data.remount } : {}),
     }
   } catch (err: unknown) {
     return {
@@ -116,7 +149,7 @@ export type DiscoveryState =
 export interface UseMcpDiscoveryOptions {
   /** The server whose primitives are shown. Null closes the panel. */
   server: Partial<GlobalMcpServerConfig> | null
-  t: (key: string, vars?: Record<string, string | number>) => string
+  t: TranslateFn
 }
 
 export interface McpDiscoveryController {
@@ -259,17 +292,14 @@ export function useMcpDiscovery({
         // an output of this call, never an input to it.
         body: JSON.stringify({ server }),
       })
-      const data = (await res.json()) as McpProbeResult & {
-        ok?: boolean
-        message?: string
-      }
+      const data = (await res.json()) as McpProbeResult & { error?: string }
       if (!res.ok || !data?.ok) {
+        const detail = data?.message || data?.error
         setState({
           status: 'error',
-          message:
-            typeof data?.message === 'string'
-              ? data.message
-              : t('mcpServers.primitives.fetchFailed'),
+          message: detail
+            ? `${t('mcpServers.primitives.fetchFailed')}${detail}`
+            : t('mcpServers.primitives.fetchFailed'),
         })
         return undefined
       }

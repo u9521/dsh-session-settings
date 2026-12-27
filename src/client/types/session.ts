@@ -1,4 +1,14 @@
-import type { SessionSettingsConfig } from '../../types.ts'
+import type { LocaleService, SessionSettingsConfig } from '../../types.ts'
+import type { DocumentPortalFactory } from '../ui/PortalContext.tsx'
+
+/** Bound translator for this plugin's locale namespace. */
+export type TranslateFn = (
+  key: string,
+  vars?: Record<string, string | number>,
+) => string
+
+/** Host toast sink (`contextMenus.notify`); `success` defaults to an info/error tone chosen by the host. */
+export type NotifyFn = (message: string, success?: boolean) => void
 
 export interface ModelReasoningEffort {
   id: string
@@ -71,15 +81,18 @@ export interface ClientRemoteServiceRef {
   [key: string]: unknown
 }
 
+/**
+ * A workspace row as projected by the host's 0.4.0 `WorkspaceView`.
+ *
+ * `workspaceId` is the only workspace identifier; `path` and `title` describe
+ * its main directory and label, and `sessionIds` is the sole membership link.
+ */
 export interface WorkspaceInfo {
-  id?: string
-  workspaceId?: string
-  name?: string
-  title?: string
-  path?: string
-  cwd?: string
-  sessionIds?: string[]
-  /** Host record timestamps; `createdAt` seeds the recency ranking for an empty workspace. */
+  workspaceId: string
+  defaultEnvironmentId?: string
+  path: string
+  title: string
+  sessionIds: readonly string[]
   createdAt?: string
   updatedAt?: string
 }
@@ -87,32 +100,30 @@ export interface WorkspaceInfo {
 export interface SessionInfo {
   id?: string
   title?: string
+  displayTitle?: string
   cwd?: string
   parentId?: string
-  /** List ordering key; the workspace recency ranking reads it. */
   updatedAt?: number
   /** Local retention counts by consumer source; `mainView` marks the shown session. */
   retainedBy?: { mainView?: number }
 }
 
 /**
- * The session list snapshot this plugin reads.
+ * The session list snapshot slice this plugin reads (`SessionListState`).
  *
- * "Which session the main view shows" is `byId[id].retainedBy.mainView`; there
- * is no separate current-id field on the host's `SessionListState`.
+ * "Which session the main view shows" is the row whose `retainedBy.mainView`
+ * is positive; there is no separate current-id field on the host snapshot.
  */
 export interface SessionsState {
+  ids?: readonly string[]
   byId?: Record<string, SessionInfo>
 }
 
 /**
- * The workspace list snapshot this plugin reads.
- *
- * "Most recently active workspace" is derived from member-session `updatedAt`
- * (see `resolveRecentWorkspaceId`); the host's snapshot carries no recency id.
+ * The workspace list snapshot slice this plugin reads (`WorkspaceSnapshot`).
  */
 export interface WorkspacesState {
-  items?: WorkspaceInfo[]
+  items?: readonly WorkspaceInfo[]
 }
 
 /**
@@ -130,15 +141,27 @@ export type UseWorkspacesHook = <T>(
   selector: (state: WorkspacesState) => T,
 ) => T
 
+/**
+ * Props for the session settings surface (conversation tab or modal).
+ *
+ * `useSessions` and `useWorkspaces` are global standard slot props in DSH 0.4.0,
+ * so they are always present. Pass `locale`, `notify`, and `useDocumentPortal`
+ * through from the plugin entry so locale hot-switching, host toasts, and
+ * in-document portals all reach the whole subtree.
+ */
 export interface ClientPageProps {
   remote?: ClientRemoteServiceRef
-  t: (key: string, vars?: Record<string, string | number>) => string
+  t: TranslateFn
+  locale?: LocaleService
   sessionId?: string
   sessionTitle?: string
   workspaceId?: string
   workspaceTitle?: string
-  useSessions?: UseSessionsHook
-  useWorkspaces?: UseWorkspacesHook
+  useSessions: UseSessionsHook
+  useWorkspaces: UseWorkspacesHook
+  notify?: NotifyFn
+  useDocumentPortal?: DocumentPortalFactory
+  mode?: 'conversation-view' | 'modal'
   onClose?: () => void
   onSave?: (config: SessionSettingsConfig) => void
 }

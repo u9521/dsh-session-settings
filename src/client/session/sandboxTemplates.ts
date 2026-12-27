@@ -189,14 +189,17 @@ export const SANDBOX_PATH_TEMPLATES_EN = buildTemplates(EN_DESCRIPTIONS)
 /**
  * The preset table for a language.
  *
- * @param locale - the active locale; anything but `en` selects Chinese, which
- *   matches the plugin's other copy where Chinese is the default rendering.
+ * @param localeId - the active `localeId` from `LocaleSnapshot.active` (e.g. `'en'`,
+ *   `'en-US'`, `'zh'`). `en*` selects English; every other value selects Chinese.
+ *   No copy probing (`t(...) === 'Add'`) is involved.
  * @returns that language's presets.
  */
 export function sandboxPathTemplates(
-  locale?: string,
+  localeId?: string,
 ): readonly SandboxPathTemplate[] {
-  return locale === 'en' ? SANDBOX_PATH_TEMPLATES_EN : SANDBOX_PATH_TEMPLATES_ZH
+  return localeId?.toLowerCase().startsWith('en')
+    ? SANDBOX_PATH_TEMPLATES_EN
+    : SANDBOX_PATH_TEMPLATES_ZH
 }
 
 /**

@@ -105,9 +105,6 @@ export function registerForkConfigCopy(
   ctx.inject(['sessionData'], (innerCtx) => {
     innerCtx.effect(() => {
       const sessionData = innerCtx.sessionData
-      if (!sessionData) {
-        return () => {}
-      }
 
       const hadOwnCreate = Object.prototype.hasOwnProperty.call(
         sessionData,

@@ -4,6 +4,8 @@ import type {
   GeneralSettingsConfig,
   GlobalMcpServerConfig,
   McpProbeResult,
+  McpRefreshStatus,
+  McpServerView,
   ModelCatalogFailure,
   ModelProviderGroup,
   OfficialSubagentModelSelectionSnapshot,
@@ -13,13 +15,15 @@ import type {
   SessionSandboxConfig,
   SessionSettingsConfig,
   SessionSkillsConfig,
+  SessionsState,
   SettingsSnapshotResponse,
   SkillItem,
   SkillPolicyFailure,
   SubagentModelConfig,
+  WorkspacesState,
 } from '../types/index.ts'
 import { API_ENDPOINTS, API_METHODS } from '../types/index.ts'
-import type { SettingsScope } from './sections/HeaderBar.ts'
+import { copyText } from '../ui/clipboard.ts'
 import {
   DEFAULT_GLOBAL_SETTINGS,
   DEFAULT_SESSION_SETTINGS,
@@ -33,6 +37,10 @@ import {
 } from '../../shared/settings.ts'
 import { settingsLayers } from '../utils/config.ts'
 import { resolvePageWorkspace } from '../utils/sessionScope.ts'
+import { toMcpServerView } from '../utils/mcpDiscovery.ts'
+
+/** Scope tab identity (`'session' | 'workspace' | 'global'`). */
+export type SettingsScope = 'session' | 'workspace' | 'global'
 
 /** The five config domains a settings page edits. */
 export type SettingsDomain =
@@ -47,12 +55,13 @@ export interface SettingsNotice {
 /** How long a notice stays before it clears itself. */
 const NOTICE_MS = 3000
 
-/** The three scope entries one page holds drafts for. */
 type Drafts = {
   session: SessionSettingsConfig
   workspace: SessionSettingsConfig
   global: SessionSettingsConfig
 }
+
+const identitySelector = <T>(state: T): T => state
 
 /** A session entry that inherits from the workspace. */
 const sessionDraft = (): SessionSettingsConfig => ({
@@ -74,6 +83,21 @@ const workspaceDraft = (): SessionSettingsConfig => ({
 
 const globalDraft = (): SessionSettingsConfig =>
   structuredClone(DEFAULT_GLOBAL_SETTINGS)
+
+/** Deterministic JSON serialization with sorted object keys for dirty checks. */
+function stableStringify(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(stableStringify).join(',')}]`
+  }
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`)
+    return `{${entries.join(',')}}`
+  }
+  return JSON.stringify(value) ?? 'null'
+}
 
 /** Read the effective value of one domain from the three layers. */
 export function effectiveDomain(
@@ -99,7 +123,7 @@ export function effectiveDomain(
   }
 }
 
-/** The controller's public face: 8 actions/values plus read-only layers. */
+/** The controller's public face consumed by the settings page UI. */
 export interface SessionSettingsController {
   scope: SettingsScope
   select: (scope: SettingsScope) => void
@@ -108,6 +132,18 @@ export interface SessionSettingsController {
   effective: (domain: SettingsDomain) => unknown
   save: () => Promise<void>
   reset: () => Promise<void>
+  /** Alias of {@link save} for `ChangeBar` wiring. */
+  handleSave: () => Promise<void>
+  /** Alias of {@link reset} for `ConfirmDialog` wiring. */
+  handleResetToDefault: () => Promise<void>
+  /** Discard unsaved edits on the active scope back to the last loaded/saved state. */
+  handleDiscard: () => void
+  /** True when the ACTIVE scope draft differs from its last loaded/saved snapshot. */
+  isDirty: boolean
+  /** Alias of `isDirty` for pages that name the flag `hasChanges`. */
+  hasChanges: boolean
+  /** Dirty flags per scope tab. */
+  dirtyScopes: Record<SettingsScope, boolean>
   notice: SettingsNotice | null
   /** The three layers, for a panel that must display what it inherits. */
   layers: {
@@ -131,9 +167,8 @@ export interface SessionSettingsController {
 /**
  * The session settings controller: drafts, the scope ladder, save, and reset.
  *
- * Everything a page needs to edit settings lives behind eight members. The
- * scope dispatch that used to be repeated per domain in the page and the
- * 37-prop action hook are both gone: a caller names a domain, not a scope.
+ * Hooks (`useSessions`, `useWorkspaces`) are called unconditionally because
+ * they are required global standard slot props in DSH 0.4.0.
  */
 export function useSessionSettings(
   props: ClientPageProps,
@@ -146,45 +181,33 @@ export function useSessionSettings(
     useSessions,
     useWorkspaces,
     onSave,
+    notify,
   } = props
 
-  const identitySelector = <T>(state: T): T => state
-  const sessionsState = useSessions
-    ? (useSessions(identitySelector) as
-        { byId?: Record<string, { updatedAt?: number }> } | undefined)
-    : undefined
-  const workspacesState = useWorkspaces
-    ? (useWorkspaces(identitySelector) as
-        { items?: Array<Record<string, unknown>> } | undefined)
-    : undefined
+  const sessionsState: SessionsState = useSessions(identitySelector)
+  const workspacesState: WorkspacesState = useWorkspaces(identitySelector)
 
   const currentWorkspace = React.useMemo(
     () =>
       resolvePageWorkspace({
-        sessions: sessionsState as never,
-        workspaces: workspacesState as never,
+        sessions: sessionsState,
+        workspaces: workspacesState,
         sessionId,
         workspaceId: propWorkspaceId,
       }),
     [sessionsState, workspacesState, propWorkspaceId, sessionId],
   )
 
-  const workspaceId =
-    propWorkspaceId ??
-    currentWorkspace?.workspaceId ??
-    currentWorkspace?.id ??
-    undefined
+  const workspaceId = propWorkspaceId ?? currentWorkspace?.workspaceId
   const workspaceTitle =
     propWorkspaceTitle ??
-    currentWorkspace?.title ??
-    currentWorkspace?.name ??
-    currentWorkspace?.path ??
-    undefined
+    (currentWorkspace
+      ? currentWorkspace.title || currentWorkspace.path
+      : undefined)
 
   const sessionScopeAvailable = Boolean(sessionId)
   const workspaceScopeAvailable = Boolean(workspaceId)
 
-  /** The first usable scope, in preference order. */
   const defaultScope = React.useCallback(
     (): SettingsScope =>
       sessionScopeAvailable
@@ -198,9 +221,6 @@ export function useSessionSettings(
   const [scope, setScope] = React.useState<SettingsScope>(defaultScope)
   const chosenByUser = React.useRef(false)
 
-  // Identity arrives a frame late and can disappear (the session was
-  // archived). Keep a usable tab selected, but respect the user's own choice
-  // for as long as it stays valid.
   React.useEffect(() => {
     const enabled =
       scope === 'session'
@@ -222,24 +242,51 @@ export function useSessionSettings(
     workspace: workspaceDraft(),
     global: globalDraft(),
   }))
+  const [savedDrafts, setSavedDrafts] = React.useState<Drafts>(() => ({
+    session: sessionDraft(),
+    workspace: workspaceDraft(),
+    global: globalDraft(),
+  }))
   const [hasSessionOverride, setHasSessionOverride] =
     React.useState<boolean>(false)
   const [saving, setSaving] = React.useState<boolean>(false)
   const [notice, setNotice] = React.useState<SettingsNotice | null>(null)
   const [copiedId, setCopiedId] = React.useState<boolean>(false)
+  const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  )
+
+  React.useEffect(
+    () => () => {
+      if (copyTimerRef.current !== undefined) clearTimeout(copyTimerRef.current)
+    },
+    [],
+  )
+
+  const pushNotice = React.useCallback(
+    (kind: 'success' | 'error', message: string) => {
+      setNotice({ kind, message })
+      notify?.(message, kind === 'success')
+    },
+    [notify],
+  )
 
   const copySessionId = React.useCallback(async () => {
     if (!sessionId) return
-    try {
-      await navigator.clipboard.writeText(sessionId)
+    const ok = await copyText(sessionId)
+    if (ok) {
       setCopiedId(true)
-      setTimeout(() => setCopiedId(false), 2000)
-    } catch {
-      // A denied clipboard is not worth an error banner; the id stays selectable.
+      if (copyTimerRef.current !== undefined) clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = undefined
+        setCopiedId(false)
+      }, 2000)
+      notify?.(t('sessionSettings.idCopied'), true)
+    } else {
+      notify?.(t('sessionSettings.notice.copyFailed'), false)
     }
-  }, [sessionId])
+  }, [sessionId, notify, t])
 
-  // One owner for the expiring notice; every handler just sets it.
   React.useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => setNotice(null), NOTICE_MS)
@@ -257,33 +304,16 @@ export function useSessionSettings(
   )
 
   const draftFor = React.useCallback(
-    (domain: SettingsDomain): unknown => {
-      const config =
-        scope === 'global'
-          ? drafts.global
-          : scope === 'workspace'
-            ? drafts.workspace
-            : drafts.session
-      return config[domain]
-    },
+    (domain: SettingsDomain): unknown => drafts[scope][domain],
     [drafts, scope],
   )
 
   const update = React.useCallback(
     (domain: SettingsDomain, value: unknown) => {
-      setDrafts((prev) => {
-        const target =
-          scope === 'global'
-            ? prev.global
-            : scope === 'workspace'
-              ? prev.workspace
-              : prev.session
-        const next = { ...target, [domain]: value } as SessionSettingsConfig
-        return {
-          ...prev,
-          [scope]: next,
-        }
-      })
+      setDrafts((prev) => ({
+        ...prev,
+        [scope]: { ...prev[scope], [domain]: value },
+      }))
     },
     [scope],
   )
@@ -292,6 +322,28 @@ export function useSessionSettings(
     (domain: SettingsDomain): unknown => effectiveDomain(layers, domain),
     [layers],
   )
+
+  const dirtyScopes = React.useMemo<Record<SettingsScope, boolean>>(
+    () => ({
+      session:
+        stableStringify(drafts.session) !==
+        stableStringify(savedDrafts.session),
+      workspace:
+        stableStringify(drafts.workspace) !==
+        stableStringify(savedDrafts.workspace),
+      global:
+        stableStringify(drafts.global) !== stableStringify(savedDrafts.global),
+    }),
+    [drafts, savedDrafts],
+  )
+  const isDirty = dirtyScopes[scope]
+
+  const handleDiscard = React.useCallback(() => {
+    setDrafts((prev) => ({
+      ...prev,
+      [scope]: structuredClone(savedDrafts[scope]),
+    }))
+  }, [scope, savedDrafts])
 
   /** Load the three layers from the host. */
   const load = React.useCallback(async () => {
@@ -303,51 +355,42 @@ export function useSessionSettings(
     try {
       const res = await fetch(url)
       if (!res.ok) {
-        setNotice({
-          kind: 'error',
-          message: t('sessionSettings.notice.error'),
-        })
+        pushNotice(
+          'error',
+          t('sessionSettings.notice.loadFailed') + String(res.status),
+        )
         return
       }
-      const data = (await res.json()) as {
-        ok?: boolean
-        globalConfig?: SessionSettingsConfig
-        workspaceConfig?: SessionSettingsConfig
-        sessionConfig?: SessionSettingsConfig
-        error?: string
-      }
+      const data = (await res.json()) as SettingsSnapshotResponse
       if (!data?.ok) {
-        setNotice({
-          kind: 'error',
-          message:
-            t('sessionSettings.notice.error') +
-            (data?.error || 'Unknown error'),
-        })
+        pushNotice(
+          'error',
+          t('sessionSettings.notice.loadFailed') +
+            (data?.error || t('sessionSettings.notice.unknownError')),
+        )
         return
       }
-      setDrafts({
+      const next: Drafts = {
         session: data.sessionConfig ?? sessionDraft(),
         workspace: data.workspaceConfig ?? workspaceDraft(),
         global: data.globalConfig ?? globalDraft(),
-      })
+      }
+      setDrafts(next)
+      setSavedDrafts(structuredClone(next))
       setHasSessionOverride(isSessionCustomized(data.sessionConfig))
     } catch (err: unknown) {
-      // A failed load used to be indistinguishable from "nothing overridden":
-      // both left the drafts at their defaults and said nothing.
-      setNotice({
-        kind: 'error',
-        message:
-          t('sessionSettings.notice.error') +
+      pushNotice(
+        'error',
+        t('sessionSettings.notice.loadFailed') +
           (err instanceof Error ? err.message : String(err)),
-      })
+      )
     }
-  }, [sessionId, workspaceId, t])
+  }, [sessionId, workspaceId, t, pushNotice])
 
   React.useEffect(() => {
     void load()
   }, [load])
 
-  /** The request body for one scope, or the reason it cannot be built. */
   const saveBody = React.useCallback(():
     { body: Record<string, unknown> } | { error: string } => {
     if (scope === 'global') {
@@ -382,20 +425,19 @@ export function useSessionSettings(
   }, [])
 
   const save = React.useCallback(async () => {
+    if (saving) return
     setSaving(true)
     try {
       const built = saveBody()
       if ('error' in built) {
-        setNotice({ kind: 'error', message: built.error })
+        pushNotice('error', built.error)
         return
       }
       const result = await post(built.body)
+      const failDetail =
+        result.error || t('sessionSettings.notice.unknownError')
       if (!result.ok) {
-        setNotice({
-          kind: 'error',
-          message:
-            t('sessionSettings.notice.error') + (result.error || 'Unknown'),
-        })
+        pushNotice('error', t('sessionSettings.notice.error') + failDetail)
         return
       }
 
@@ -403,48 +445,58 @@ export function useSessionSettings(
         setHasSessionOverride(isSessionCustomized(drafts.session))
         onSave?.(drafts.session)
       }
-      setNotice({
-        kind: 'success',
-        message:
-          scope === 'global'
-            ? t('sessionSettings.notice.savedDefault')
-            : scope === 'workspace'
-              ? t('sessionSettings.notice.savedWorkspace', {
-                  name: workspaceTitle || workspaceId || '',
-                })
-              : t('sessionSettings.notice.saved'),
-      })
+      setSavedDrafts((prev) => ({
+        ...prev,
+        [scope]: structuredClone(drafts[scope]),
+      }))
+      const message =
+        scope === 'global'
+          ? t('sessionSettings.notice.savedDefault')
+          : scope === 'workspace'
+            ? t('sessionSettings.notice.savedWorkspace', {
+                name: workspaceTitle || workspaceId || '',
+              })
+            : t('sessionSettings.notice.saved')
+      pushNotice('success', message)
     } catch (err: unknown) {
-      setNotice({
-        kind: 'error',
-        message:
-          t('sessionSettings.notice.error') +
+      pushNotice(
+        'error',
+        t('sessionSettings.notice.error') +
           (err instanceof Error ? err.message : String(err)),
-      })
+      )
     } finally {
       setSaving(false)
     }
-  }, [scope, drafts, post, saveBody, t, onSave, workspaceId, workspaceTitle])
+  }, [
+    saving,
+    saveBody,
+    post,
+    drafts,
+    scope,
+    onSave,
+    pushNotice,
+    t,
+    workspaceTitle,
+    workspaceId,
+  ])
 
   const reset = React.useCallback(async () => {
+    if (saving) return
     setSaving(true)
     try {
       const body: Record<string, unknown> = { scope, isRestoringDefault: true }
       if (scope === 'workspace') {
         if (!workspaceId) {
-          setNotice({
-            kind: 'error',
-            message: t('sessionSettings.scopeTabs.noWorkspace'),
-          })
+          pushNotice('error', t('sessionSettings.scopeTabs.noWorkspace'))
           return
         }
         body.workspaceId = workspaceId
       } else if (scope === 'session') {
         if (!sessionId) {
-          setNotice({
-            kind: 'error',
-            message: t('sessionSettings.scopeTabs.sessionDisabledHint'),
-          })
+          pushNotice(
+            'error',
+            t('sessionSettings.scopeTabs.sessionDisabledHint'),
+          )
           return
         }
         body.sessionId = sessionId
@@ -452,41 +504,34 @@ export function useSessionSettings(
 
       const result = await post(body)
       if (!result.ok) {
-        setNotice({
-          kind: 'error',
-          message:
-            t('sessionSettings.notice.error') + (result.error || 'Unknown'),
-        })
+        const detail = result.error || t('sessionSettings.notice.unknownError')
+        pushNotice('error', t('sessionSettings.notice.error') + detail)
         return
       }
 
-      // A reset writes the inherited default back into this layer rather than
-      // deleting a row the user cannot see; the local draft mirrors that.
-      setDrafts((prev) => ({
+      const nextForScope =
+        scope === 'global'
+          ? globalDraft()
+          : scope === 'workspace'
+            ? workspaceDraft()
+            : sessionDraft()
+      setDrafts((prev) => ({ ...prev, [scope]: nextForScope }))
+      setSavedDrafts((prev) => ({
         ...prev,
-        [scope]:
-          scope === 'global'
-            ? globalDraft()
-            : scope === 'workspace'
-              ? workspaceDraft()
-              : sessionDraft(),
+        [scope]: structuredClone(nextForScope),
       }))
       if (scope === 'session') setHasSessionOverride(false)
-      setNotice({
-        kind: 'success',
-        message: t('sessionSettings.notice.resetSuccess'),
-      })
+      pushNotice('success', t('sessionSettings.notice.resetSuccess'))
     } catch (err: unknown) {
-      setNotice({
-        kind: 'error',
-        message:
-          t('sessionSettings.notice.error') +
+      pushNotice(
+        'error',
+        t('sessionSettings.notice.error') +
           (err instanceof Error ? err.message : String(err)),
-      })
+      )
     } finally {
       setSaving(false)
     }
-  }, [scope, post, t, sessionId, workspaceId])
+  }, [saving, scope, workspaceId, sessionId, post, pushNotice, t])
 
   return {
     scope,
@@ -496,6 +541,12 @@ export function useSessionSettings(
     effective,
     save,
     reset,
+    handleSave: save,
+    handleResetToDefault: reset,
+    handleDiscard,
+    isDirty,
+    hasChanges: isDirty,
+    dirtyScopes,
     notice,
     layers: {
       session: sessionId ? drafts.session : undefined,
@@ -520,7 +571,7 @@ export interface SessionCatalogs {
   modelFailures: ModelCatalogFailure[]
   loadingModels: boolean
   officialSubagentModelSelection?: OfficialSubagentModelSelectionSnapshot
-  servers: GlobalMcpServerConfig[]
+  servers: McpServerView[]
   reloadServers: () => Promise<void>
   refreshingClientId: string
   clientRefreshResults: Record<string, { ok: boolean; message: string }>
@@ -538,16 +589,12 @@ export interface SessionCatalogs {
 
 /**
  * The catalog half: model providers, MCP servers, skills, sandbox capability.
- *
- * Separate from the settings controller because these have their own refresh
- * moments (entering the MCP tab, pressing refresh) and never participate in a
- * draft.
  */
 export function useSessionCatalogs(
   props: ClientPageProps,
   sessionId: string | undefined,
 ): SessionCatalogs {
-  const { remote, t } = props
+  const { remote, t, notify } = props
   const remoteRef = React.useRef(remote)
   remoteRef.current = remote
 
@@ -560,7 +607,7 @@ export function useSessionCatalogs(
     React.useState<OfficialSubagentModelSelectionSnapshot | undefined>(
       undefined,
     )
-  const [servers, setServers] = React.useState<GlobalMcpServerConfig[]>([])
+  const [servers, setServers] = React.useState<McpServerView[]>([])
   const [skills, setSkills] = React.useState<SkillItem[]>([])
   const [refreshingSkills, setRefreshingSkills] = React.useState<boolean>(false)
   const [refreshingClientId, setRefreshingClientId] = React.useState<string>('')
@@ -578,15 +625,25 @@ export function useSessionCatalogs(
   >([])
   const [notice, setNotice] = React.useState<SettingsNotice | null>(null)
 
+  const pushNotice = React.useCallback(
+    (kind: 'success' | 'error', message: string) => {
+      setNotice({ kind, message })
+      notify?.(message, kind === 'success')
+    },
+    [notify],
+  )
+
   const reloadServers = React.useCallback(async () => {
     try {
       const res = await fetch(API_ENDPOINTS.mcpServersList)
       if (!res.ok) return
       const data = (await res.json()) as {
         ok?: boolean
-        servers?: GlobalMcpServerConfig[]
+        servers?: McpServerView[]
       }
-      if (data?.ok && Array.isArray(data.servers)) setServers(data.servers)
+      if (data?.ok && Array.isArray(data.servers)) {
+        setServers(data.servers.map(toMcpServerView))
+      }
     } catch {
       // The list is display data; a failure leaves the previous snapshot.
     }
@@ -610,15 +667,14 @@ export function useSessionCatalogs(
   /**
    * Tear down and rebuild the official client for one server.
    *
-   * Always asks for a rebuild: the server side no longer gates it on whether
-   * the server is enabled in some scope, so a card whose toggle is still an
-   * unsaved draft rebuilds exactly like a saved one. The verdict is the
-   * remount's own — the probe opens a separate connection and cannot speak for
-   * the long-lived client that is actually broken.
+   * `data.status === 'starting'` is a SUCCESS state (the rebuilt client is
+   * connecting and its tools are not registered yet); it surfaces a friendly
+   * localized starting notice with success toasts, never `remountFailed`.
    */
   const refreshClient = React.useCallback(
     async (server: GlobalMcpServerConfig) => {
       setRefreshingClientId(server.id)
+      const name = server.name || server.id
       try {
         const res = await fetch(API_ENDPOINTS.mcpServersProbe, {
           method: API_METHODS.mcpServersProbe,
@@ -627,64 +683,109 @@ export function useSessionCatalogs(
         })
         const data = (await res.json()) as McpProbeResult & { error?: string }
         const remount = data?.remount
-        const ok = Boolean(remount?.ok)
-        const message =
-          data?.error ||
-          remount?.message ||
-          (ok ? '' : t('sessionSettings.mcp.notices.remountFailedUnknown'))
-        setClientRefreshResults((prev) => ({
-          ...prev,
-          [server.id]: { ok, message },
-        }))
-        if (data?.server) {
+        const status: McpRefreshStatus | undefined =
+          data?.status ?? (remount?.ok ? 'ready' : undefined)
+        const ok =
+          Boolean(remount ? remount.ok : data?.ok) || status === 'starting'
+
+        if (data?.server || remount?.status) {
           setServers((prev) =>
-            prev.map((s) => (s.id === data.server?.id ? data.server : s)),
+            prev.map((s) => {
+              if (s.id !== server.id) return s
+              const base = data?.server ? toMcpServerView(data.server) : s
+              return remount?.status
+                ? { ...base, runtime: remount.status }
+                : base
+            }),
           )
         }
-        // A success that still carries a message is the "rebuilt, tools not
-        // registered yet" case; the server's own text is English, so the
-        // localized pending wording is chosen here instead.
-        setNotice(
-          ok
-            ? remount?.message
-              ? {
-                  kind: 'success',
-                  message: t('sessionSettings.mcp.notices.remountPending', {
-                    name: remount?.name || server.name,
-                  }),
-                }
-              : {
-                  kind: 'success',
-                  message: t('sessionSettings.mcp.notices.remountSuccess', {
-                    name: remount?.name || server.name,
-                    ms: remount?.durationMs ?? 0,
-                    tools:
-                      remount?.status?.connection?.state === 'connected'
-                        ? remount.status.connection.toolCount
-                        : 0,
-                  }),
-                }
-            : {
-                kind: 'error',
-                message: t('sessionSettings.mcp.notices.remountFailed', {
-                  name: server.name,
-                  message,
-                }),
-              },
-        )
-      } catch (err: unknown) {
-        setNotice({
-          kind: 'error',
-          message: t('sessionSettings.mcp.notices.remountFailed', {
-            name: server.name,
-            message: err instanceof Error ? err.message : String(err),
-          }),
+
+        if (status === 'starting') {
+          const message = t('sessionSettings.mcp.notices.remountStarting', {
+            name,
+          })
+          setClientRefreshResults((prev) => ({
+            ...prev,
+            [server.id]: { ok: true, message },
+          }))
+          pushNotice('success', message)
+          return
+        }
+
+        if (ok && status === 'ready') {
+          const message = t('sessionSettings.mcp.notices.remountSuccess', {
+            name: remount?.name || name,
+            ms: remount?.durationMs ?? 0,
+            tools:
+              remount?.toolCount ??
+              (remount?.status.connection?.state === 'connected'
+                ? remount.status.connection.toolCount
+                : 0),
+          })
+          setClientRefreshResults((prev) => ({
+            ...prev,
+            [server.id]: { ok: true, message },
+          }))
+          pushNotice('success', message)
+          return
+        }
+
+        if (ok) {
+          const reasonKey =
+            status === 'waiting-authorization'
+              ? 'sessionSettings.mcp.clientStatus.waitingAuthorization'
+              : status === 'waiting-credentials'
+                ? 'sessionSettings.mcp.clientStatus.waitingCredentials'
+                : undefined
+          const message = reasonKey
+            ? `${name}: ${t(reasonKey)}`
+            : t('sessionSettings.mcp.notices.remountPending', {
+                name: remount?.name || name,
+              })
+          setClientRefreshResults((prev) => ({
+            ...prev,
+            [server.id]: { ok: true, message },
+          }))
+          pushNotice('success', message)
+          return
+        }
+
+        const connection = remount?.status.connection
+        const connError =
+          connection && 'lastError' in connection
+            ? connection.lastError
+            : undefined
+        const detail =
+          data?.error ||
+          remount?.message ||
+          remount?.status.lastError ||
+          connError ||
+          t('sessionSettings.mcp.notices.remountFailedUnknown')
+        const message = t('sessionSettings.mcp.notices.remountFailed', {
+          name,
+          message: detail,
         })
+        setClientRefreshResults((prev) => ({
+          ...prev,
+          [server.id]: { ok: false, message },
+        }))
+        pushNotice('error', message)
+      } catch (err: unknown) {
+        const detail = err instanceof Error ? err.message : String(err)
+        const message = t('sessionSettings.mcp.notices.remountFailed', {
+          name,
+          message: detail,
+        })
+        setClientRefreshResults((prev) => ({
+          ...prev,
+          [server.id]: { ok: false, message },
+        }))
+        pushNotice('error', message)
       } finally {
         setRefreshingClientId('')
       }
     },
-    [t],
+    [t, pushNotice],
   )
 
   React.useEffect(() => {

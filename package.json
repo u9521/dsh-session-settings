@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Session settings, MCP servers, and Skill management plugin for DeepSeek Harness (DSH) Web GUI.",
+  "icon": "icon.svg",
   "author": "u9521",
   "license": "MIT",
   "repository": {
@@ -19,6 +20,7 @@
   "files": [
     "lib",
     "locale",
+    "icon.svg",
     "cordis.patch.yml",
     "README.md",
     "README.zh.md",
@@ -26,10 +28,10 @@
   ],
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
-    "dsh": ">=0.3.0-rc.1"
+    "dsh": "^0.4.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": ">=0.3.0-rc.1"
+    "@deepseek-ai/dsh": "^0.4.0-rc.1"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh": {
@@ -37,6 +39,7 @@
     }
   },
   "dsh": {
+    "manifestVersion": 1,
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
@@ -44,11 +47,7 @@
       "inject": [
         "@deepseek-ai/dsh-client-ui-renderer",
         "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-api-remotes",
-        "@deepseek-ai/dsh-client-ui-primitives"
-      ],
-      "external": [
-        "@deepseek-ai/dsh-client-ui-primitives"
+        "@deepseek-ai/dsh-api-remotes"
       ],
       "platform": "web"
     }
@@ -57,10 +56,10 @@
     "build": "node scripts/build.mjs",
     "check": "node scripts/build.mjs --check",
     "lint": "eslint src/ scripts/ *.mjs && pnpm run check && pnpm run fmt:check",
-    "lint:fix": "eslint src/ scripts/ *.mjs --fix && prettier --write \"src/**/*.ts\" \"scripts/**/*.mjs\" \"*.mjs\" \"*.json\" \"*.yml\"",
+    "lint:fix": "eslint src/ scripts/ *.mjs --fix && prettier --write \"src/**/*.{ts,tsx}\" \"scripts/**/*.mjs\" \"*.mjs\" \"*.json\" \"*.yml\"",
     "verify": "pnpm run lint",
-    "fmt": "prettier --write \"src/**/*.ts\" \"scripts/**/*.mjs\" \"*.mjs\" \"*.json\" \"*.yml\"",
-    "fmt:check": "prettier --check \"src/**/*.ts\" \"scripts/**/*.mjs\" \"*.mjs\" \"*.json\" \"*.yml\""
+    "fmt": "prettier --write \"src/**/*.{ts,tsx}\" \"scripts/**/*.mjs\" \"*.mjs\" \"*.json\" \"*.yml\"",
+    "fmt:check": "prettier --check \"src/**/*.{ts,tsx}\" \"scripts/**/*.mjs\" \"*.mjs\" \"*.json\" \"*.yml\""
   },
   "keywords": [
     "dsh-plugin",
@@ -69,18 +68,17 @@
     "model"
   ],
   "devDependencies": {
-    "@deepseek-ai/cordis": "~4.2.0",
-    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.1",
+    "@deepseek-ai/cordis": "~4.3.0",
     "@eslint/js": "^9.39.5",
-    "@types/node": "^26.6.2",
-    "@types/react": "^19.2.0",
-    "@types/react-dom": "^19.2.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "eslint": "^9.39.5",
-    "globals": "^17.13.0",
-    "prettier": "^3.9.9",
-    "tsdown": "^0.23.0",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
+    "tsdown": "^0.23.13",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.71.2"
+    "typescript-eslint": "^8.77.0"
   },
   "exports": {
     ".": {
@@ -90,10 +88,11 @@
     "./client": "./lib/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
     "./package.json": "./package.json"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.2.0",
-    "zod": "^4.6.0"
+    "zod": "^4.6.7"
   }
 }

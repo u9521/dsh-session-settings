@@ -6,10 +6,9 @@
 
 | 包 | 用途 | 变更风险 |
 | :--- | :--- | :--- |
-| `@deepseek-ai/cordis` | `Context`、`Fiber`、插件生命周期（`~4.2.0`） | 结构性变更会让两半都编译失败 |
-| `@deepseek-ai/dsh-client-ui-primitives/client` | 图标与基础组件（19 个图标，`0.3.0-rc.1`） | **版本必须跟 shell 的实际 seed 走**，见 [构建与发布](../../../architecture/build.md) |
+| `@deepseek-ai/cordis` | `Context`、`Fiber`、插件生命周期（`~4.3.0`） | 结构性变更会让两半都编译失败 |
 
-两者都是 devDependencies：产物不依赖它们，运行时由宿主提供。
+它是 devDependency：产物不依赖它，运行时由宿主提供；客户端 UI 改由自建 `src/client/ui/` 承担，无 `dsh-client-ui-primitives` 导入。
 
 ## 运行期取用的 cordis 服务
 
@@ -19,19 +18,21 @@
 | `mcpClientHost` | `validate`、`mount` | 挂载官方 MCP 客户端，返回 `McpServerInstance` 与 `McpConnectionStatusHandle` |
 | `storageDomain` | 领域打开与 schema 校验 | `$DSH_HOME/storages` 下的持久化 |
 | `sandboxPolicy` | `registerWritableRoot`、`overrideOf`、`defaultMode` | 会话额外可写目录 + 当前模式 |
-| `subagentModelSelection` | `allowedRoutes`、`defaultRoute` | 只读官方全局子代理配置快照与默认路由比对 |
+| `subagentModelSelection` | `allowedRoutes`、`defaultRoute` | 只读官方全局子代理配置快照与默认路由比对（可选） |
 | `systemPrompt` | `context`、`getContextOrder`、`section` | 追加运行期上下文条目与按名阴影 MCP 段 |
-| `tools` | `getAll`、`restrict`、`guard` | 工具枚举、可见性限制与调用闸门 |
+| `tools` | `restrict`、`guard` | 可见性限制与调用闸门（`restrict({ deny })` 接受未注册名，不再与 `getAll()` 求交） |
 | `skills` | `register`、`get`、`list`、`snapshot` | 按会话启停技能 |
 | `agents` | `get` | 从会话 id 取活 Agent |
 | `agentPresets` | `acquireScope`、`serviceFor` | 读预设作用域内的技能注册表 |
 | `sessions` | `list`、`get` | 枚举活会话以重装授权 |
 | `sessionData` | `create`（只读旁路观测） | 记录普通 fork 的 `parentSource.sessionId` 供 `agent/created` 自动复制配置 |
 | `sessionPersistence` | `stat` | 会话体积与持久化状态 |
-| `workspaceRegistry` | `list`、`resolveByPath` | 设置阶梯的 workspace 层 |
-| `locale` | `register`、`bind` | 中英文文案 |
-| `slots` | `register`、`inject` | 浏览器侧插槽 |
-| `remote` | `models.catalog()` | 客户端模型目录（需注入 `remote.models`） |
+| `workspaceRegistry` | `list` | 设置阶梯的 workspace 层（仅按 `sessionIds` 归属） |
+| `locale` | `register`、`bind`、`subscribe`、`getLocale`、`getSnapshot` | 中英文文案与热切换快照 |
+| `slots` | `register`、`inject` | 浏览器侧插槽（`plugins.bundle.config`、`conversation.view`） |
+| `remote` | `models.catalog()` | 客户端模型目录（需注入 `remote:models`） |
+| `contextMenus`（可选） | `notify` | 浏览器侧 Toast 提示 |
+| `agent.model` | `current`、`select` | 父路由读取与强制模型选择 |
 
 ## 监听的事件
 

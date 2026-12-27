@@ -2,9 +2,9 @@
  * Pure presentation helpers for the resource and prompt panels.
  *
  * Kept free of React and of any non-platform import so the decisions here are
- * unit-checkable by a probe, mirroring `mcpRuntime.ts`. Nothing in this module
- * talks to the network or to a session: it turns already-fetched payloads into
- * the strings the panel shows and decides when a control must be disabled.
+ * unit-checkable by a probe, mirroring `mcpRuntime.ts`. Every user-facing
+ * label goes through the caller's translator `t` — no locale text is baked
+ * into this module.
  */
 
 import type {
@@ -15,15 +15,8 @@ import type {
   McpPromptMessage,
   McpResourceContent,
   McpServerCapabilities,
-} from '../../types.ts'
-
-/**
- * Label for an entry whose text was truncated at the server's size cap.
- *
- * The server is authoritative about the cap; the client only reports it, so the
- * wording lives here and both panels share one phrasing.
- */
-export const TRUNCATED_LABEL = '已截断'
+  TranslateFn,
+} from '../types/index.ts'
 
 /**
  * The primitive lists a discovery response carries.
@@ -42,11 +35,7 @@ export interface McpPrimitiveLists {
 /**
  * Normalize one discovery response into the lists the panels render.
  *
- * The probe collects tools, resources, templates, and prompts over a SINGLE
- * connection, so any caller holding that response already has all four. Both
- * plugin halves fold through here so the two cannot disagree about the shape.
- *
- * @param data - a raw probe, `toolview`, or list response.
+ * @param data - a raw probe, cache, or list response.
  * @returns the normalized lists, with absent fields as empty arrays.
  */
 export function listsFromResponse(data: {
@@ -67,11 +56,6 @@ export function listsFromResponse(data: {
 
 /**
  * Template variable names that still need a value.
- *
- * Mirrors the server's own validation so the read button is disabled before a
- * request that would be refused anyway. The server re-checks independently: this
- * is affordance, not enforcement, and the two must agree on `trim()` semantics
- * or the button would enable a read the server then rejects.
  *
  * @param variableNames - names the template declares (server-parsed).
  * @param values - current form values.
@@ -96,17 +80,21 @@ export function resourceLabel(resource: {
   return resource.title || resource.name || resource.uri
 }
 
+/** Localized label for a truncated entry (exported for panel badges). */
+export function truncatedLabel(t: TranslateFn): string {
+  return t('mcpServers.primitives.truncated')
+}
+
 /**
  * Render a resource's contents as display text.
  *
- * Binary payloads arrive as a byte count rather than base64 (the server strips
- * them), so this reports the size instead of pretending to show content.
- *
  * @param contents - entries from a resource read.
+ * @param t - translator for truncation, binary, and empty-content labels.
  * @returns one labelled block per entry, joined by blank lines.
  */
 export function renderResourceContents(
   contents: readonly McpResourceContent[],
+  t: TranslateFn,
 ): string {
   if (contents.length === 0) return ''
   return contents
@@ -116,9 +104,11 @@ export function renderResourceContents(
         typeof entry.text === 'string'
           ? entry.text
           : typeof entry.blobBytes === 'number'
-            ? `[二进制资源: ${entry.blobBytes} 字节 (base64)] 二进制内容不会传输到前端。`
-            : '[无内容]'
-      const suffix = entry.truncated ? `\n… (${TRUNCATED_LABEL})` : ''
+            ? t('mcpServers.primitives.binaryResource', {
+                bytes: entry.blobBytes,
+              })
+            : t('mcpServers.primitives.noContent')
+      const suffix = entry.truncated ? `\n… (${truncatedLabel(t)})` : ''
       return `${header}\n${body}${suffix}`
     })
     .join('\n\n')
@@ -127,37 +117,41 @@ export function renderResourceContents(
 /**
  * Describe one prompt content block for display.
  *
- * Text passes through. Image, audio, and embedded-resource blocks were already
- * reduced to descriptions server-side, so this only supplies a fallback for a
- * block the server could not classify.
+ * @param block - a prompt block from a prompt fetch.
+ * @param t - translator for truncation and unsupported-type labels.
  */
-export function describePromptBlock(block: McpPromptBlock): string {
+export function describePromptBlock(
+  block: McpPromptBlock,
+  t: TranslateFn,
+): string {
   if (block.type === 'text') {
     const text = block.text ?? ''
-    return block.truncated ? `${text}\n… (${TRUNCATED_LABEL})` : text
+    return block.truncated ? `${text}\n… (${truncatedLabel(t)})` : text
   }
-  const base = block.description || `不支持的内容类型: ${block.type}`
+  const base =
+    block.description ||
+    t('mcpServers.primitives.unsupportedBlockType', { type: block.type })
   return block.mimeType ? `${base} (${block.mimeType})` : base
 }
 
 /**
  * Flatten prompt messages into one plain-text transcript.
  *
- * Role boundaries are preserved as labels because a prompt's meaning often
- * depends on which turn a block belongs to, and the copy button should not
- * silently merge an assistant instruction into user text.
- *
  * @param messages - role-tagged messages from a prompt fetch.
+ * @param t - translator for block fallback labels.
  * @returns the transcript, or an empty string when there is nothing to show.
  */
 export function renderPromptMessages(
   messages: readonly McpPromptMessage[],
+  t: TranslateFn,
 ): string {
   if (messages.length === 0) return ''
   return messages
     .map((message) => {
       const label = message.role === 'assistant' ? 'assistant' : 'user'
-      const body = message.blocks.map(describePromptBlock).join('\n')
+      const body = message.blocks
+        .map((block) => describePromptBlock(block, t))
+        .join('\n')
       return `## ${label}\n${body}`
     })
     .join('\n\n')
@@ -165,10 +159,6 @@ export function renderPromptMessages(
 
 /**
  * Whether a template can be acted on right now.
- *
- * @param template - the template row.
- * @param values - current form values for its variables.
- * @returns true when no variable is missing.
  */
 export function isTemplateReady(
   template: McpDiscoveredResourceTemplate,

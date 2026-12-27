@@ -1,4 +1,7 @@
 export const en = {
+  common: {
+    clear: 'Clear',
+  },
   // Session Settings view page (tab in conversation.view after 轨迹)
   sessionSettings: {
     title: 'Session Settings',
@@ -66,7 +69,32 @@ export const en = {
     badge: {
       inherit: 'Inherit',
       custom: 'Custom',
+      dirty: 'Unsaved',
     },
+    changeBar: {
+      label: 'Unsaved changes',
+      summary: 'Unsaved changes in {scope} settings',
+      discard: 'Discard changes',
+      save: 'Save changes',
+    },
+    resetConfirm: {
+      title: 'Restore Default Settings',
+      message:
+        'This discards the unsaved draft and restores the inherited default for this scope. Continue?',
+      confirm: 'Restore Default',
+      cancel: 'Cancel',
+    },
+    summary: {
+      scope: 'Scope',
+      model: 'Model',
+      mcpEnabled: 'MCP enabled',
+      skillsEnabled: 'Skills enabled',
+      sandboxDirs: 'Extra dirs',
+      servers: 'Servers',
+      tools: 'Tools',
+    },
+    noWorkspaceHint:
+      'This page belongs to no workspace. Workspace defaults cannot be read or edited until the session is added to a workspace.',
     officialSubagent: {
       title: 'Official Global Subagent Config',
       desc: 'Global subagent model defaults and allowlists are managed by DSH itself. Workspace and session scopes here can still override them.',
@@ -197,6 +225,7 @@ export const en = {
       noInstructions: '(No detailed instructions content)',
       rulesSectionTitle: 'Invocation Permissions',
       instructionsSectionTitle: 'Instructions & Rules',
+      detailBtn: 'Details',
       modalDoneBtn: 'Done',
       modalCancelBtn: 'Cancel',
       modalSaveBtn: 'Save',
@@ -277,6 +306,8 @@ export const en = {
       templatesReadClipboard: 'Read clipboard',
       templatesClipboardDenied:
         'The browser refused clipboard access; paste into the box below instead.',
+      templatesSaved: 'Preset saved.',
+      templatesDeleted: 'Preset deleted.',
       templates: {
         android: 'Android',
         rust: 'Rust',
@@ -302,9 +333,16 @@ export const en = {
         failed: 'Client failed',
         waitingAuthorization: 'Authorization required',
         waitingCredentials: 'Credentials required',
+        starting: 'Starting…',
+        connected: 'Connected',
         refreshing: 'Remounting...',
         refreshHint:
           'Click to remount the official MCP client and refresh its status now',
+        unclosedGeneration:
+          'The previous connection could not be confirmed closed; the host blocks replacement until it restarts.',
+        connectionStopped: 'Connection stopped ({reason}).',
+        waitingOAuth: 'Waiting for OAuth authorization ({reason}).',
+        closed: 'The connection is closed.',
       },
       remountBtn: 'Remount',
       remountHint:
@@ -314,6 +352,8 @@ export const en = {
           'Remounted the MCP client for "{name}" in {ms}ms ({tools} tools registered)',
         remountPending:
           'Remounted the MCP client for "{name}"; its tools are still registering',
+        remountStarting:
+          'Remounted the MCP client for "{name}"; the client is starting up',
         remountFailed:
           'Could not remount the MCP client for "{name}": {message}',
         remountFailedUnknown: 'The MCP client could not be rebuilt',
@@ -401,6 +441,9 @@ export const en = {
         'Successfully updated default settings for workspace "{name}"!',
       resetSuccess: 'Settings reset to default!',
       error: 'Save failed: ',
+      loadFailed: 'Failed to load settings: ',
+      copyFailed: 'Failed to copy session ID',
+      unknownError: 'Unknown error',
     },
   },
 
@@ -431,6 +474,11 @@ export const en = {
       reading: 'Reading…',
       readFailed: 'Resource read failed: ',
       missingVars: 'Missing variables: {names}',
+      truncated: 'Truncated',
+      binaryResource:
+        '[Binary resource: {bytes} bytes (base64)] Binary content is not transferred to the frontend.',
+      noContent: '[No content]',
+      unsupportedBlockType: 'Unsupported content type: {type}',
       copy: 'Copy',
       copied: 'Copied',
       copyUri: 'Copy URI',
@@ -446,6 +494,41 @@ export const en = {
     tabLabel: 'MCP Servers',
     title: 'MCP Servers',
     desc: 'Centrally configure and manage Model Context Protocol (MCP) servers for per-session selection and isolation.',
+    loading: 'Loading MCP servers…',
+    loadFailed: 'Failed to load MCP servers: ',
+    emptyTitle: 'No MCP servers configured',
+    emptyDescription:
+      'Add a server manually or import an .mcp.json configuration to get started.',
+    searchPlaceholder: 'Search MCP servers...',
+    searchEmpty: 'No matching MCP servers',
+    summary: {
+      configured: 'Configured',
+      enabled: 'Enabled',
+      connected: 'Connected',
+    },
+    status: {
+      connected: 'Connected',
+      connecting: 'Connecting…',
+      reconnecting: 'Reconnecting…',
+      closed: 'Closed',
+      failed: 'Failed',
+    },
+    deleteDialog: {
+      title: 'Delete MCP Server',
+      description:
+        'Delete MCP server "{name}" and its saved tool configuration? This cannot be undone.',
+      confirm: 'Delete',
+      cancel: 'Cancel',
+      deleting: 'Deleting…',
+    },
+    importConfirm: {
+      title: 'Overwrite Existing Servers?',
+      message:
+        'This import will overwrite {count} existing MCP server(s). Do you want to continue?',
+      confirm: 'Overwrite & Import',
+      cancel: 'Cancel',
+      importing: 'Importing…',
+    },
     actions: {
       add: 'Add Server',
       import: 'Import Config',
@@ -473,6 +556,12 @@ export const en = {
       editTitle: 'Edit MCP Server',
       id: 'Server ID',
       idPlaceholder: 'e.g. github_mcp, local_fs, sqlite',
+      errorIdRequired: 'Server ID is required',
+      errorIdInvalid:
+        'ID can only contain letters, numbers, underscores, and hyphens',
+      errorIdExists: 'Server ID "{id}" already exists',
+      errorCommandRequired: 'Command is required for stdio',
+      errorUrlRequired: 'Server URL is required for Streamable HTTP',
       name: 'Display Name',
       namePlaceholder: 'e.g. GitHub Official Tools',
       description: 'Description (Optional)',
@@ -576,6 +665,14 @@ export const en = {
       saved: 'MCP server saved!',
       deleted: 'MCP server deleted!',
       error: 'Operation failed: ',
+      connectionOk: 'Connection OK',
+      connectionFailed: 'Connection failed',
+      saveFailed: 'Failed to save server',
+      deleteFailed: 'Failed to delete server',
+      remountStarting: 'Remounted "{name}"; the client is starting up',
+      remountPending: 'Remounted "{name}"; its tools are still registering',
+      remountSuccess: 'Remounted "{name}" in {ms}ms ({tools} tools)',
+      remountFailed: 'Could not remount "{name}": {message}',
     },
   },
 }

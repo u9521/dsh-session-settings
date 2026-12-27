@@ -1,4 +1,3 @@
-import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import type { McpImportSkip } from './shared/mcpDocument.ts'
 
@@ -185,7 +184,7 @@ export interface McpImportResult {
   /** Entries that replaced an existing server with the same id. */
   overwritten: number
   /** The full list after the import, so a caller need not re-fetch. */
-  servers?: GlobalMcpServerConfig[]
+  servers?: McpServerView[]
 }
 
 /** Body of the MCP endpoints addressed by server id. */
@@ -397,8 +396,8 @@ export interface GlobalMcpServerConfig {
   /** Maximum UTF-8 bytes of attributed server instructions (official default 32768). */
   maxInstructionBytes?: number
   reconnect?: McpReconnectConfig
-  disabledTools?: string[] | number
-  tools?: string[] | number
+  disabledTools?: string[]
+  tools?: string[]
   toolDetails?: McpDiscoveredTool[]
   /**
    * Discovered resources, resource templates, and prompts.
@@ -430,6 +429,29 @@ export interface GlobalMcpServerConfig {
   resourceCount?: number
   resourceTemplateCount?: number
   promptCount?: number
+}
+
+/**
+ * One MCP server as the list endpoint projects it.
+ *
+ * The stored record keeps its full discovery arrays; the list response replaces
+ * them with counts so a server with hundreds of tools cannot bloat every list
+ * payload. The counts use dedicated field names — no field changes type
+ * between the stored record and the projection.
+ */
+export interface McpServerView extends Omit<
+  GlobalMcpServerConfig,
+  | 'toolDetails'
+  | 'resourceDetails'
+  | 'resourceTemplateDetails'
+  | 'promptDetails'
+  | 'tools'
+  | 'disabledTools'
+> {
+  /** Number of discovered tools, from the stored `tools` array. */
+  toolCount?: number
+  /** Number of disabled tools, from the stored `disabledTools` array. */
+  disabledToolCount?: number
 }
 
 export type McpAuthorizationReason =
@@ -561,6 +583,21 @@ export interface McpServerRuntimeStatus {
   lastError?: string
 }
 
+/**
+ * Structured outcome of a remount, derived from the rebuilt client's
+ * connection state.
+ *
+ * `starting` is a success state — the instance exists and is connecting —
+ * and must not be presented as an error.
+ */
+export type McpRefreshStatus =
+  | 'ready'
+  | 'starting'
+  | 'waiting-authorization'
+  | 'waiting-credentials'
+  | 'failed'
+  | 'closed'
+
 /** Result of a manual "remount the official MCP client" refresh request. */
 export interface McpRefreshResult {
   id: string
@@ -577,7 +614,7 @@ export interface McpRefreshResult {
   ok: boolean
   /** Human readable outcome, surfaced in the notice after a remount. */
   message: string
-  /** Tool count reported by the probe (0 when the probe failed). */
+  /** Tool count of the rebuilt connection when connected (0 otherwise). */
   toolCount: number
   /** Wall-clock duration of the whole refresh (probe + remount settle). */
   durationMs: number
@@ -704,7 +741,12 @@ export interface McpProbeResult extends McpTestResult {
   /** Present only when the request asked for a remount. */
   remount?: McpRefreshResult
   /** Sanitized server record, so a caller can refresh its list from one response. */
-  server?: GlobalMcpServerConfig
+  server?: McpServerView
+  /**
+   * Structured state of a remount request's rebuilt client, present only on
+   * remount responses. `starting` is a success state, not an error.
+   */
+  status?: McpRefreshStatus
 }
 
 /**
@@ -715,14 +757,18 @@ export interface McpProbeResult extends McpTestResult {
  */
 export interface McpCachedView {
   ok: boolean
-  /** Tool names when known; a stored count is also possible, see `GlobalMcpServerConfig`. */
-  tools?: string[] | number
+  /** Cached tool names. */
+  tools?: string[]
+  /** Count of the cached tool names. */
+  toolCount?: number
   toolDetails?: McpDiscoveredTool[]
   resourceDetails?: McpDiscoveredResource[]
   resourceTemplateDetails?: McpDiscoveredResourceTemplate[]
   promptDetails?: McpDiscoveredPrompt[]
   capabilities?: McpServerCapabilities
   disabledTools?: string[]
+  /** Count of the configured disabled tools. */
+  disabledToolCount?: number
   serverInfo?: McpServerInfo
   detectedTransport?: 'stdio' | 'streamable-http'
 }
@@ -854,29 +900,14 @@ export interface SessionSettingsStore {
 }
 
 // --------------------------------------------------------------------------
-// DSH Web Server and HTTP Types
+// DSH Browser-connection Types
 // --------------------------------------------------------------------------
-
-export type WebRouteKind = 'exact' | 'prefix'
-
-export interface WebRoute {
-  kind: WebRouteKind
-  path: string
-  handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
-}
-
-export interface WebServer {
-  port: number
-  host: string
-  register(route: WebRoute): () => void
-}
 
 /**
  * The official browser-connection carrier slice this plugin consumes.
  *
  * Routes registered here are reached only after the carrier has applied its
- * Host/Origin fence and browser authentication, which is why this plugin no
- * longer registers directly on `webServer`.
+ * Host/Origin fence and browser authentication.
  */
 export interface ConnectionService {
   fetch: {
@@ -912,11 +943,6 @@ export interface SkillDefinition extends SkillSummary {
   readonly content: string
 }
 
-export interface SkillCatalogSnapshot {
-  readonly skills: SkillSummary[]
-  readonly complete: boolean
-}
-
 export interface SkillViewOptions {
   readonly cwd?: string
   readonly signal?: AbortSignal
@@ -925,7 +951,6 @@ export interface SkillViewOptions {
 
 export interface SkillsService {
   list(options?: SkillViewOptions): Promise<SkillSummary[]>
-  snapshot(options?: SkillViewOptions): Promise<SkillCatalogSnapshot>
   get(
     name: string,
     options?: SkillViewOptions,
@@ -1057,7 +1082,7 @@ export interface Agent {
    * deprecated and the loop now rejects a request whose route differs from the
    * selection captured during step preparation.
    */
-  readonly model?: AgentModel
+  readonly model: AgentModel
 }
 
 export interface AgentsService {
@@ -1070,6 +1095,17 @@ export interface AgentPreset {
   description?: string
 }
 
+/**
+ * One standing scope lease lent by `ctx.agentPresets.acquireScope`.
+ *
+ * The host returns an `AsyncDisposable`: releasing it is mandatory, so the
+ * caller cannot forget to release a scope it borrowed.
+ */
+export interface AgentPresetScopeLease {
+  readonly key?: unknown
+  [Symbol.asyncDispose](): Promise<void>
+}
+
 export interface AgentPresetsService {
   list(): Promise<AgentPreset[]>
   resolve(id?: string): Promise<AgentPreset>
@@ -1077,9 +1113,7 @@ export interface AgentPresetsService {
    * Lend a standing scope lease for one preset; release it through
    * `Symbol.asyncDispose` once the scoped read completes.
    */
-  acquireScope(
-    id?: string,
-  ): Promise<{ key?: unknown; [Symbol.asyncDispose]?: () => Promise<void> }>
+  acquireScope(id?: string): Promise<AgentPresetScopeLease>
   serviceFor<T = unknown>(agent: { ctx: Context }, name: string): T | undefined
 }
 
@@ -1157,7 +1191,6 @@ export interface WorkspaceRecordLike {
 
 export interface WorkspaceRegistryService {
   list(): readonly WorkspaceRecordLike[]
-  resolveByPath(path: string): Promise<WorkspaceRecordLike | undefined>
 }
 
 // --------------------------------------------------------------------------
@@ -1176,21 +1209,28 @@ export interface ToolRestriction {
   deny?: readonly string[]
 }
 
+/** A guard denial: the model-facing reason and optional structured error identity. */
+export interface ToolGuardDenial {
+  readonly reason: string
+  readonly info?: unknown
+}
+
 /**
  * Monotonic execution guard. Returning a reason denies the call; no guard can
  * turn another guard's denial back into permission.
  */
-export type ToolGuardFn = (exec: ToolExecution) => string | undefined
+export type ToolGuardFn = (
+  exec: ToolExecution,
+) => string | ToolGuardDenial | undefined
 
 /**
  * Minimal view of `ctx.tools` this plugin consumes.
  *
- * Aligns with `@deepseek-ai/dsh-tools` 0.3.0-rc.1: `get` and `getAll` replace
- * the removed `schemas` method, and `restrict({ deny })` admits names that are
- * not currently registered.
+ * Aligns with `@deepseek-ai/dsh-tools` 0.4.0-rc.1: `getAll` lists the visible
+ * tool set, and `restrict({ deny })` admits names that are not currently
+ * registered.
  */
 export interface ToolsService {
-  get(name: string, scope?: unknown): ToolDefinitionLike | undefined
   getAll(scope?: unknown): readonly ToolDefinitionLike[]
   restrict(filter: ToolRestriction): () => void
   guard(guard: ToolGuardFn): () => void
@@ -1203,13 +1243,7 @@ export interface PromptSectionInput {
   interpolate?: boolean
 }
 
-/**
- * One `ctx.systemPrompt.context()` contribution's input shape.
- *
- * `order` is optional because this plugin derives it from the host's own
- * `getContextOrder('SANDBOX_POLICY')` when that helper exists and otherwise
- * omits it, letting the host place the entry by its own default.
- */
+/** One `ctx.systemPrompt.context()` contribution's input shape. */
 export interface PromptContextInput {
   name: string
   order?: number
@@ -1221,9 +1255,7 @@ export interface PromptContextInput {
  *
  * Carries both faces this plugin uses: per-agent `section()` shadowing (skills
  * and MCP policy) and runtime-context `context()` contributions (the sandbox
- * grant paragraph). `context` and `getContextOrder` are optional because the
- * service is reached structurally — a DSH release that stops offering context
- * entries must make this plugin skip its paragraph, not fail to load.
+ * grant paragraph).
  */
 export interface SystemPromptService {
   section(section: PromptSectionInput): () => void
@@ -1268,12 +1300,6 @@ export interface ToolExecution {
   readonly rootCallId?: string
 }
 
-export type PreToolDecision =
-  | { kind: 'allow' }
-  | { kind: 'deny'; reason: string }
-  | { kind: 'cancel' }
-  | { kind: 'ask'; reason?: string }
-
 export interface PromptAssembly {
   sections: Array<{ name: string; text: string }>
   contexts: Array<{ name: string; text: string }>
@@ -1292,36 +1318,88 @@ export interface AssembleContext {
 }
 
 // --------------------------------------------------------------------------
+// DSH Client Runtime Service Types
+// --------------------------------------------------------------------------
+
+export interface LocaleDefinition {
+  readonly id: string
+  readonly label: string
+  readonly fallback?: string
+}
+
+/** Immutable locale state published on every change. */
+export interface LocaleSnapshot {
+  readonly active: string
+  readonly locales: readonly LocaleDefinition[]
+  readonly revision: number
+}
+
+/** The client locale registry slice this plugin consumes. */
+export interface LocaleService {
+  register(
+    ns: string,
+    dicts: Record<string, Record<string, string>>,
+  ): () => void
+  bind(
+    ns: string,
+  ): (key: string, vars?: Record<string, string | number>) => string
+  subscribe(callback: () => void): () => void
+  getLocale(): LocaleSnapshot
+  getSnapshot(): LocaleSnapshot
+}
+
+/** The client slot registry slice this plugin consumes. */
+export interface SlotsService {
+  inject(name: string, callback: () => void): void
+  register(
+    meta: {
+      name: string
+      id?: string
+      key?: string
+      order?: number
+      locale?: string
+      label?: () => string
+    },
+    component: (props: Record<string, unknown>) => unknown,
+  ): void
+}
+
+/** The client Remote service slice this plugin consumes. */
+export interface RemoteService {
+  models?: { catalog(): Promise<unknown> }
+  [key: string]: unknown
+}
+
+// --------------------------------------------------------------------------
 // Cordis Context & Events Augmentation
 // --------------------------------------------------------------------------
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    skills?: SkillsService
-    agents?: AgentsService
-    sessions?: SessionsService
-    sessionData?: SessionDataService
-    sessionPersistence?: SessionPersistenceService
-    agentPresets?: AgentPresetsService
-    workspaceRegistry?: WorkspaceRegistryService
-    mcpClientHost?: McpClientHostService
+    skills: SkillsService
+    agents: AgentsService
+    sessions: SessionsService
+    sessionData: SessionDataService
+    sessionPersistence: SessionPersistenceService
+    agentPresets: AgentPresetsService
+    workspaceRegistry: WorkspaceRegistryService
+    mcpClientHost: McpClientHostService
+    /** Optional composition dependency: a profile may omit the subagent model settings plugin. */
     subagentModelSelection?: SubagentModelSelectionService
-    webServer?: WebServer
     /**
      * The official browser-connection carrier. Its `fetch.register` puts a route
      * behind the Host/Origin fence and browser authentication.
      */
-    connection?: ConnectionService
-    tools?: ToolsService
-    systemPrompt?: SystemPromptService
-    agent?: Agent
+    connection: ConnectionService
+    tools: ToolsService
+    systemPrompt: SystemPromptService
     /**
      * The sandbox policy owner.
      *
      * The plugin registers the session's extra writable roots on it and reads
      * the effective mode back; it never wraps the service.
      */
-    sandboxPolicy?: SandboxPolicyServiceLike
+    sandboxPolicy: SandboxPolicyServiceLike
     /**
      * Schema-validated durable stores.
      *
@@ -1330,6 +1408,14 @@ declare module '@deepseek-ai/cordis' {
      * composition without it cannot serve this plugin at all.
      */
     storageDomain: StorageDomainFacility
+    /** Browser-side locale registry. */
+    locale: LocaleService
+    /** Browser-side slot registry. */
+    slots: SlotsService
+    /** Browser-side Remote client. */
+    remote: RemoteService
+    /** Host toast surface exposed by the context-menu plugin. */
+    contextMenus?: { notify(message: string, success?: boolean): void }
   }
 
   interface Events {
@@ -1338,13 +1424,6 @@ declare module '@deepseek-ai/cordis' {
       context: AssembleContext,
       next: () => Promise<PromptAssembly>,
     ): Promise<PromptAssembly>
-
-    'tools/pre-execute'(
-      exec: ToolExecution,
-      next: () => Promise<PreToolDecision>,
-    ): Promise<PreToolDecision>
-
-    'tools/result'(exec: ToolExecution, result: unknown): void
 
     /**
      * A tool was registered or unregistered, or a scoped restriction changed.

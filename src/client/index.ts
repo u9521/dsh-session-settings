@@ -1,70 +1,30 @@
 import * as React from 'react'
 import type { Context } from '@deepseek-ai/cordis'
-import * as locales from './locales/index.ts'
-import { LOCALE_NS, type ClientRemoteServiceRef } from './types/index.ts'
-import { SessionSettingsViewPage } from './session/index.ts'
-import { McpServersSettingsTab } from './mcp/index.ts'
-import { SessionSettingsHeroChip } from './hero/index.ts'
-import { CSS } from './styles/index.ts'
+import { en, flattenDictionary, useLocaleRuntime, zh } from './locales/index.ts'
+import {
+  LOCALE_NS,
+  type ClientRemoteServiceRef,
+  type DocumentPortalFactory,
+  type UseSessionsHook,
+  type UseWorkspacesHook,
+} from './types/index.ts'
+import { SessionSettingsViewPage, SESSION_STYLES } from './session/index.tsx'
+import { McpServersSettingsTab, MCP_STYLES } from './mcp/index.tsx'
+import { SessionSettingsHeroChip, HERO_CHIP_STYLES } from './hero/index.ts'
+import { SKILLS_STYLES } from './skills/index.ts'
+import { DOMAIN_COMPONENT_STYLES } from './components/index.ts'
+import { UI_KIT_CSS, composeStyles } from './ui/styles.ts'
 
 const e = React.createElement
 
-export const inject = [
-  'slots',
-  'locale',
-  'sessions',
-  'workspaces',
-  'remote',
-  'remote.models',
-]
+export const inject = ['slots', 'locale', 'remote', 'remote:models']
 
-interface ClientSlotsService {
-  inject: (name: string, callback: () => void) => void
-  register: (
-    meta: {
-      name: string
-      id: string
-      order?: number
-      label?: () => string
-    },
-    component: React.ComponentType<Record<string, unknown>>,
-  ) => void
-}
-
-interface ClientLocaleService {
-  register: (
-    ns: string,
-    dicts: Record<string, Record<string, string>>,
-  ) => (() => void) | void
-  bind: (
-    ns: string,
-  ) => (key: string, vars?: Record<string, string | number>) => string
-  subscribe: (callback: () => void) => () => void
-}
-
-/**
- * The MCP glyph the settings navigation shows for this plugin's section.
- *
- * Drawn here rather than taken from the primitives package because the product
- * icon set has no MCP mark; it is the same path the sidebar decoration used
- * before the shell grew `settings.section.icon`.
- */
-function McpSectionIcon({ size }: { size: number }): React.ReactElement {
-  return e(
-    'svg',
-    {
-      width: size,
-      height: size,
-      viewBox: '0 0 16 16',
-      'aria-hidden': 'true',
-      fill: 'currentColor',
-    },
-    e('path', {
-      fillRule: 'evenodd',
-      clipRule: 'evenodd',
-      d: 'M12.3368 1.53569L11.931 4.43172H14.8086V5.79673H11.7404L11.1962 9.67859H14.2839V11.0436H11.0056L10.4994 14.6529L9.14873 14.4643L9.62731 11.0436H5.75876L5.25252 14.6529L3.90186 14.4643L4.38043 11.0436H1.69141V9.67859H4.57104L5.11417 5.79673H2.21609V4.43172H5.30581L5.73724 1.34713L7.08995 1.53569L6.68414 4.43172H10.5527L10.9841 1.34713L12.3368 1.53569ZM5.94937 9.67859H9.81791L10.361 5.79673H6.49353L5.94937 9.67859Z',
-    }),
-  )
+interface SessionScopedSlotProps {
+  sessionId?: string
+  workspaceId?: string
+  useSessions: UseSessionsHook
+  useWorkspaces: UseWorkspacesHook
+  useDocumentPortal?: DocumentPortalFactory
 }
 
 class SessionSettingsErrorBoundary extends React.Component<
@@ -93,11 +53,12 @@ class SessionSettingsErrorBoundary extends React.Component<
       return e(
         'div',
         {
+          className: 'dsh-ss-root',
           style: {
             padding: 32,
-            color: '#f87171',
-            background: 'var(--dsw-alias-bg-layer-1, #18181b)',
-            fontFamily: 'monospace',
+            color: 'var(--dsw-alias-state-error-primary)',
+            background: 'var(--dsw-alias-bg-layer-1)',
+            fontFamily: 'var(--ds-font-family-code, monospace)',
             whiteSpace: 'pre-wrap',
             height: '100%',
             overflow: 'auto',
@@ -117,133 +78,130 @@ class SessionSettingsErrorBoundary extends React.Component<
 }
 
 export function apply(ctx: Context) {
-  const slots = ctx.get('slots') as ClientSlotsService | undefined
-  const locale = ctx.get('locale') as ClientLocaleService | undefined
-  const remote = ctx.get('remote') as ClientRemoteServiceRef | undefined
+  // 1. Register bilingual dictionaries
+  ctx.effect(
+    () =>
+      ctx.locale.register(LOCALE_NS, {
+        zh: flattenDictionary(zh),
+        en: flattenDictionary(en),
+      }),
+    'session-settings: locale',
+  )
 
-  if (!slots || !locale) return
+  let translator = ctx.locale.bind(LOCALE_NS)
+  ctx.effect(
+    () =>
+      ctx.locale.subscribe(() => {
+        translator = ctx.locale.bind(LOCALE_NS)
+      }),
+    'session-settings: locale updates',
+  )
 
-  // 1. Register Locale
-  ctx.effect(() => {
-    const dispose = locale.register(LOCALE_NS, {
-      zh: locales.flattenDictionary(locales.zh),
-      en: locales.flattenDictionary(locales.en),
-    })
-    return () => {
-      if (typeof dispose === 'function') dispose()
-    }
-  }, 'session-settings: locale')
-
-  let translator = locale.bind(LOCALE_NS)
-  ctx.effect(() => {
-    const unsub = locale.subscribe(() => {
-      translator = locale.bind(LOCALE_NS)
-    })
-    return () => {
-      if (typeof unsub === 'function') unsub()
-    }
-  }, 'session-settings: locale updates')
-
-  // 2. Inject CSS
+  // 2. Inject aggregated stylesheet
   ctx.effect(() => {
     const style = document.createElement('style')
     style.dataset.plugin = '@local/dsh-session-settings'
-    style.textContent = CSS
+    style.textContent = composeStyles(
+      UI_KIT_CSS,
+      DOMAIN_COMPONENT_STYLES,
+      MCP_STYLES,
+      SESSION_STYLES,
+      SKILLS_STYLES,
+      HERO_CHIP_STYLES,
+    )
     document.head.appendChild(style)
     return () => style.remove()
   }, 'session-settings: styles')
 
-  // 3. Register Settings Section for MCP Servers (id: 'mcp-servers', order: 25)
-  slots.inject('settings.section', () =>
-    slots.register(
+  const notify = (message: string, success?: boolean): void => {
+    ctx.get('contextMenus')?.notify(message, success)
+  }
+  const remote = ctx.remote as unknown as ClientRemoteServiceRef
+
+  // 3. Register MCP servers configuration on the component row settings page
+  // (aligned with dsh-cust-search). Summary view returns a single-line hint;
+  // page view renders the full embedded MCP management panel.
+  ctx.slots.inject('plugins.row.config', () =>
+    ctx.slots.register(
       {
-        name: 'settings.section',
-        id: 'mcp-servers',
-        order: 25,
-        label: () => translator('mcpServers.tabLabel'),
+        name: 'plugins.row.config',
+        key: '@local/dsh-session-settings#session-settings',
+        locale: LOCALE_NS,
       },
-      function McpSettingsSection(props: Record<string, unknown>) {
+      function McpServersRowConfig(props: Record<string, unknown>) {
+        const { view, useDocumentPortal } = props as {
+          view?: 'summary' | 'page'
+          useDocumentPortal?: DocumentPortalFactory
+        }
+        const runtime = useLocaleRuntime(ctx.locale)
+        if (view === 'summary') {
+          return e('span', null, runtime.t('mcpServers.desc'))
+        }
         return e(McpServersSettingsTab, {
-          ...props,
-          t: translator,
+          embedded: true,
+          locale: ctx.locale,
+          t: runtime.t,
+          notify,
+          useDocumentPortal,
         })
       },
     ),
   )
 
-  // 4. Register conversation.view tab slot (Independent tab right after 轨迹, order: 20)
-  slots.inject('conversation.view', () =>
-    slots.register(
+  // 4. Register conversation.view tab slot (Independent tab, order: 20)
+  ctx.slots.inject('conversation.view', () =>
+    ctx.slots.register(
       {
         name: 'conversation.view',
         id: 'session-settings',
         order: 20,
+        locale: LOCALE_NS,
         label: () => translator('sessionSettings.title'),
       },
-      // The framework injects sessionId/useSessions/useWorkspaces as standard
-      // props for a session-scoped slot entry, so they stay reactive.
       function SessionSettingsTabSlot(props: Record<string, unknown>) {
+        const slotProps = props as unknown as SessionScopedSlotProps
         return e(
           SessionSettingsErrorBoundary,
           null,
           e(SessionSettingsViewPage, {
-            ...props,
+            sessionId: slotProps.sessionId,
+            workspaceId: slotProps.workspaceId,
+            useSessions: slotProps.useSessions,
+            useWorkspaces: slotProps.useWorkspaces,
+            useDocumentPortal: slotProps.useDocumentPortal,
+            locale: ctx.locale,
             remote,
             t: translator,
+            notify,
+            mode: 'conversation-view',
           }),
         )
       },
     ),
   )
 
-  // 5. Register the session-settings chip in the official New Session row.
-  //
-  // This used to be a DOM injection: a MutationObserver scanned the body for a
-  // private hero-row class and mounted a second React root inside it. The host
-  // now exposes conversation.hero.options for exactly this seat, so the chip is
-  // an ordinary slot entry and no root is created here.
-  slots.inject('conversation.hero.options', () =>
-    slots.register(
+  // 5. Register the session-settings chip in the New Session hero options.
+  ctx.slots.inject('conversation.hero.options', () =>
+    ctx.slots.register(
       {
         name: 'conversation.hero.options',
         id: 'session-settings',
         order: 10,
+        locale: LOCALE_NS,
         label: () => translator('sessionSettings.title'),
       },
-      // The seat is session-scoped, so the framework hands the chip the live
-      // `sessionId` plus the `useSessions`/`useWorkspaces` selectors. Reading
-      // `ctx.get('sessions')` instead re-derived identity from the store on
-      // every render and duplicated the host's own "current session" rule.
       function SessionSettingsHeroSeat(props: Record<string, unknown>) {
+        const slotProps = props as unknown as SessionScopedSlotProps
         return e(SessionSettingsHeroChip, {
+          sessionId: slotProps.sessionId,
+          useSessions: slotProps.useSessions,
+          useWorkspaces: slotProps.useWorkspaces,
+          useDocumentPortal: slotProps.useDocumentPortal,
+          locale: ctx.locale,
           remote,
-          locale: ctx.get('locale') as unknown as {
-            bind?: (
-              ns: string,
-            ) => (key: string, vars?: Record<string, string | number>) => string
-          },
-          ...props,
+          t: translator,
+          notify,
         })
-      },
-    ),
-  )
-
-  // 6. Supply the Settings nav glyph through the shell's own icon seat.
-  //
-  // The registration id MUST equal the section id: the shell renders
-  // `settings.section.icon` with `{ only: row.id, fallback: navIcon(row.id) }`.
-  // This used to be a MutationObserver that walked hashed class names
-  // (navCell/navLabel/navIcon) and rewrote the shell's SVG; the seat exists
-  // precisely so a section can paint its own glyph without touching the DOM.
-  slots.inject('settings.section.icon', () =>
-    slots.register(
-      {
-        name: 'settings.section.icon',
-        id: 'mcp-servers',
-      },
-      function McpSettingsSectionIcon(props: Record<string, unknown>) {
-        const size = typeof props.size === 'number' ? props.size : 16
-        return e(McpSectionIcon, { size })
       },
     ),
   )

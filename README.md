@@ -6,7 +6,7 @@ English | [中文](README.zh.md)
 
 Configure per-session or global settings directly from the Web GUI with immediate effect:
 1. **Subagent Model & Reasoning Effort**: Independently configure provider, model, and reasoning effort for subagents (`subagent`, `subagent_fork`, `workflow`).
-2. **Centralized MCP Server Management**: First-class sidebar navigation item for Model Context Protocol (MCP) servers with 2-stage compatibility probing, automatic protocol downgrade, tool schema inspection, and read-only browsing of resources and prompts.
+2. **Centralized MCP Server Management**: Global Model Context Protocol (MCP) server management on the plugin manager's component settings page (`plugins.row.config`), with 2-stage compatibility probing, automatic protocol downgrade, tool schema inspection, and read-only browsing of resources and prompts.
 3. **Session-Level MCP Tool Control**: Granularly enable/disable MCP servers and specific tools per session or follow global defaults.
 4. **Session-Level Skill Management & Control**: Independently enable/disable bundled, user, and project skills per session, with automatic dynamic prompt catalog filtering and execution enforcement.
 
@@ -31,8 +31,8 @@ Configure per-session or global settings directly from the Web GUI with immediat
 
 ## Features
 
-- **Settings Sidebar Navigation Entry**: Top-level section in Settings navigation sidebar (dedicated icon) for direct MCP server management.
-- **Session-Specific Tab**: Dedicated tab in the conversation view for configuring the active session's general settings, subagent models, MCP tools, skills, and sandbox directories.
+- **Plugin Manager Component Entry**: Global MCP server management lives on the plugin component's `plugins.row.config` settings page (key `@local/dsh-session-settings#session-settings`, no longer a Settings sidebar section), with `icon.svg` and bilingual `meta.detail` plugin documentation metadata (`README.md` / `README.zh.md`).
+- **Session Settings Interface**: Compact single-row header with full session ID copy chip, workspace chip, and scope switcher; minimalist left five-domain sidebar (General, Subagent Model, MCP, Skills, Sandbox) that collapses into a horizontal bar in narrow containers; compact lists, a dirty-state save bar, and modal editing for detailed configuration.
 - **Auto-Copy Configuration on Fork**: Enabled by default under **General**. When a session is forked (including side conversations and rewinds, excluding subagent forks), the source session's explicit configuration is deep-copied to the child session; governed by a three-scope switch (Global → Workspace → Session).
 - **Switch-Based Subagent Control**: Three explicit switches — allow agents to choose a subagent model, replace the model of forked subagents, and specify a subagent model with its reasoning effort.
 - **Instant Effect**: Each agent's scope layers are re-declared on save and on tool-registry changes, so an updated policy applies on the very next request without restarting DSH.
@@ -66,9 +66,9 @@ Paste that text into **Manage presets → Import from clipboard** to store it as
 
 | Plugin Branch | Compatible DeepSeek Harness (DSH) Mainline | Architecture & Features |
 | :--- | :--- | :--- |
-| **`main` branch** | **`>= 0.3.0-rc.1`** | Native support for **Session Format V4**, **Cordis 4.2**, `@modelcontextprotocol/client` 2.2.0, `ctx.mcpClientHost` service mounting (`stdio` & `streamable-http`, including `waiting-authorization`), `tools.getAll()`, `remote.models.catalog()`, read-only mirror of `ctx.subagentModelSelection` for global defaults, React 19, and `ui-primitives@0.3.0-rc.1` (`/client` entry). |
+| **`main` branch** | **`^0.4.0-rc.1`** | Native support for **Session Format V4**, **Cordis 4.3**, `@modelcontextprotocol/client` 2.2.0, `ctx.mcpClientHost` service mounting (`stdio` & `streamable-http`, including `waiting-authorization`), `tools.restrict({ deny })` without `getAll()` intersection, `parent.model.current()` for parent routes, `remote.models.catalog()`, read-only mirror of `ctx.subagentModelSelection`, React 19, and a self-built `src/client/ui/` component kit (`.dsh-ss-*` prefix, 100% `--dsw-*` tokens, no `dsh-client-ui-primitives` dependency). |
 
-> **⚠️ Note**: The `main` branch targets DSH 0.3.0-rc.1 and above natively. It keeps **no backward-compatibility shims** and does not support earlier DSH lines. Compatibility is declared twice on purpose: `engines.dsh` is what the Host reads first (since DSH 0.2.1-alpha.3 an own `engines.dsh` range decides alone and the `@deepseek-ai/dsh` peer range is ignored), and `peerDependencies` is the fallback for package managers. An incompatible host refuses the plugin instead of loading it half-broken.
+> **⚠️ Note**: The `main` branch targets DSH `^0.4.0-rc.1` natively. It keeps **no backward-compatibility shims** and does not support earlier DSH lines. Compatibility is declared twice on purpose: `engines.dsh` is what the Host reads first (since DSH 0.2.1-alpha.3 an own `engines.dsh` range decides alone and the `@deepseek-ai/dsh` peer range is ignored), and `peerDependencies` is the fallback for package managers. An incompatible host refuses the plugin instead of loading it half-broken.
 
 ---
 

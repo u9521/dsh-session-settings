@@ -4,6 +4,7 @@ import {
   type McpImportResult,
   type McpProbeResult,
   type McpRefreshResult,
+  type McpRefreshStatus,
 } from '../../types.ts'
 import type { McpServerRegistry } from './registry.ts'
 import { testMcpConnection } from './tester/index.ts'
@@ -153,12 +154,12 @@ export function registerMcpRoutes(
   // caller never needs a second request per primitive family. This absorbs the
   // former /tools and /test routes, which were byte-identical.
   //
-  // `remount: true` appends the former /refresh behaviour: after probing, tear
-  // down and rebuild the official client. That is the recovery path for a server
-  // whose bridge already exhausted its reconnect budget — such a fiber stays
-  // alive while every tool has been unregistered, so nothing else ever retries
-  // it (the lazy mount path skips servers that still have a live fork). It is
-  // opt-in precisely because it disrupts a live connection.
+  // `remount: true` is the recovery action: rebuild the official client and
+  // report its connection state, without a separate probe connection. That is
+  // the path for a server whose bridge already exhausted its reconnect budget —
+  // such a fiber stays alive while every tool has been unregistered, so nothing
+  // else ever retries it (the lazy mount path skips servers that still have a
+  // live fork). It is opt-in precisely because it disrupts a live connection.
   const unregisterProbeRoute = connection.fetch.register(
     toFetchRoute({
       endpoint: 'mcpServersProbe',
@@ -175,21 +176,7 @@ export function registerMcpRoutes(
           const targetId = (
             typeof probePayload.id === 'string' ? probePayload.id : ''
           ).trim()
-          const existing = targetId ? registry.raw(targetId) : undefined
-          const effectiveServer = existing
-            ? { ...existing, ...probePayload }
-            : probePayload
-          const startedAt = Date.now()
-          const probe = await testMcpConnection(effectiveServer)
 
-          // Patch only the discovery fields AFTER the network round trip: a
-          // concurrent edit that landed during the probe keeps its connection
-          // config instead of being overwritten by a pre-await snapshot.
-          if (targetId && probe.ok) {
-            registry.recordDiscovery(targetId, probe)
-          }
-
-          let remount: McpRefreshResult | undefined
           if (parsed.remount === true) {
             if (!targetId) {
               return badRequest('A "server.id" is required to remount')
@@ -204,57 +191,90 @@ export function registerMcpRoutes(
 
             // `settleMs` makes the response wait (bounded) for the rebuilt fork
             // to register its tools, so a caller can update its badge from this
-            // single response without polling. It is budgeted unconditionally:
-            // the rebuild must be judged on its own, never on whether the probe
-            // happened to succeed.
+            // single response without polling.
+            const startedAt = Date.now()
             const outcome = await registry.refreshClient(target, {
               settleMs: MCP_REFRESH_SETTLE_MS,
             })
 
             const status = outcome?.status ?? { mounted: false }
             const remounted = outcome?.remounted ?? false
-            // The probe's own verdict is NOT the remount's verdict: it opens a
-            // separate short-lived connection, so it can reach a server whose
-            // long-lived client is dead (a stale streamable-HTTP session id does
-            // exactly that) and it can fail on one whose client came back. Only
-            // the rebuilt instance's own connection state answers "did recovery
-            // work".
             const state = status.connection?.state
-            const usable = remounted && state === 'connected'
-            const starting =
+            // The rebuilt instance's own connection state is the only verdict:
+            // a probe opens a separate short-lived connection and cannot speak
+            // for the long-lived client that is actually broken.
+            const stateStatus: McpRefreshStatus =
+              state === 'connected'
+                ? 'ready'
+                : state === 'waiting-authorization'
+                  ? 'waiting-authorization'
+                  : state === 'waiting-credentials'
+                    ? 'waiting-credentials'
+                    : state === 'failed'
+                      ? 'failed'
+                      : state === 'closed'
+                        ? 'closed'
+                        : 'starting'
+            const refreshStatus: McpRefreshStatus = remounted
+              ? stateStatus
+              : 'failed'
+            // `starting` is a success state: the instance exists and is
+            // connecting. It must not be reported as an error.
+            const ok =
               remounted &&
-              (state === undefined ||
-                state === 'connecting' ||
-                state === 'reconnecting')
-            const ok = usable && !status.lastError
+              (refreshStatus === 'ready' || refreshStatus === 'starting') &&
+              !status.lastError
             const connectionError =
               status.connection && 'lastError' in status.connection
                 ? status.connection.lastError
                 : undefined
-
-            remount = {
-              id: targetId,
-              name: target.name,
-              ok,
-              message: ok
-                ? ''
-                : starting
-                  ? STILL_STARTING
+            const message =
+              refreshStatus === 'starting'
+                ? STILL_STARTING
+                : ok
+                  ? ''
                   : (status.lastError ??
                     connectionError ??
                     (remounted
                       ? `The rebuilt MCP client is ${state ?? 'not connected'}.`
-                      : probe.message)),
-              toolCount: probe.tools?.length ?? 0,
+                      : 'The MCP client could not be rebuilt.'))
+
+            const remount: McpRefreshResult = {
+              id: targetId,
+              name: target.name,
+              ok,
+              message,
+              toolCount:
+                state === 'connected' ? (status.connection?.toolCount ?? 0) : 0,
               durationMs: outcome?.durationMs ?? Date.now() - startedAt,
               remounted,
               status,
             }
+            const result: McpProbeResult = {
+              ok,
+              message,
+              status: refreshStatus,
+              remount,
+              ...(targetId ? { server: registry.find(targetId) } : {}),
+            }
+            return jsonResponse(result)
+          }
+
+          const existing = targetId ? registry.raw(targetId) : undefined
+          const effectiveServer = existing
+            ? { ...existing, ...probePayload }
+            : probePayload
+          const probe = await testMcpConnection(effectiveServer)
+
+          // Patch only the discovery fields AFTER the network round trip: a
+          // concurrent edit that landed during the probe keeps its connection
+          // config instead of being overwritten by a pre-await snapshot.
+          if (targetId && probe.ok) {
+            await registry.recordDiscovery(targetId, probe)
           }
 
           const result: McpProbeResult = {
             ...probe,
-            ...(remount ? { remount } : {}),
             ...(targetId ? { server: registry.find(targetId) } : {}),
           }
 

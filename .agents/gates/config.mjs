@@ -80,7 +80,10 @@ export const FRAMEWORK_AWARE_FILES = []
  *
  *   export const PACK_CHECK = { command: 'pnpm', args: ['pack', '--dry-run', '--json'] }
  */
-export const PACK_CHECK = { command: 'pnpm', args: ['pack', '--dry-run', '--json'] }
+export const PACK_CHECK = {
+  command: 'pnpm',
+  args: ['pack', '--dry-run', '--json'],
+}
 
 /** Gates that are switched on. `verify-all` runs exactly these. */
 export const ENABLED_GATES = [
@@ -91,8 +94,6 @@ export const ENABLED_GATES = [
   'verify-doc-budgets',
   'verify-human-docs',
   'verify-md-links',
-  // Repository-only: checks this repo's preset mirror. Absent from the template.
-  'verify-preset',
   'verify-scaffold',
   'verify-shared-purity',
 ]

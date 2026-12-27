@@ -17,10 +17,8 @@ export function resolveAgentSessionId(
     let parentId: string | undefined = session.header.parentSession
     if (ctx) {
       try {
-        const sessionsService = ctx.get('sessions')
         while (parentId) {
-          const parentSession: Session | undefined =
-            sessionsService?.get(parentId)
+          const parentSession: Session | undefined = ctx.sessions.get(parentId)
           if (
             parentSession?.header?.origin === 'subagent' &&
             parentSession.header.parentSession
@@ -49,18 +47,14 @@ export async function resolveSessionCwd(
 ): Promise<string | undefined> {
   if (!sessionId) return undefined
   try {
-    const sessionsService = ctx.get('sessions')
-    const liveSession = sessionsService?.get(sessionId)
+    const liveSession = ctx.sessions.get(sessionId)
     if (liveSession?.header?.cwd) {
       return liveSession.header.cwd
     }
 
-    const persistence = ctx.get('sessionPersistence')
-    if (persistence) {
-      const stated = await persistence.stat(sessionId)
-      if (stated?.header?.cwd) {
-        return stated.header.cwd
-      }
+    const stated = await ctx.sessionPersistence.stat(sessionId)
+    if (stated?.header?.cwd) {
+      return stated.header.cwd
     }
   } catch {
     // Ignore resolution errors
@@ -77,23 +71,10 @@ export async function resolveWorkspaceForSession(
 ): Promise<string | undefined> {
   if (!sessionId) return undefined
   try {
-    const workspaceRegistry = ctx.get('workspaceRegistry')
-
-    // 1. Fast check: search indexed workspace sessionIds
-    if (workspaceRegistry) {
-      const workspaces = workspaceRegistry.list()
-      const matched = workspaces.find(
-        (w) => Array.isArray(w.sessionIds) && w.sessionIds.includes(sessionId),
-      )
-      if (matched?.id) return matched.id
-    }
-
-    // 2. Resolve via session cwd if not yet indexed in sessionIds
-    const rawCwd = await resolveSessionCwd(ctx, sessionId)
-    if (rawCwd && workspaceRegistry) {
-      const matchedWorkspace = await workspaceRegistry.resolveByPath(rawCwd)
-      if (matchedWorkspace?.id) return matchedWorkspace.id
-    }
+    const matched = ctx.workspaceRegistry
+      .list()
+      .find((w) => w.sessionIds?.includes(sessionId))
+    return matched?.id
   } catch {
     // Ignore resolution errors
   }

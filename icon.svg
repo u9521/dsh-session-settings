@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none" role="img" aria-label="Session Settings">
+  <defs>
+    <linearGradient id="dss-icon-stroke" x1="6" y1="7" x2="30" y2="29" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Soft translucent rounded frame tying the three tuning sliders into one session panel. -->
+  <rect x="4.5" y="5.5" width="27" height="25" rx="6.5" fill="#3B82F6" fill-opacity="0.14" stroke="url(#dss-icon-stroke)" stroke-width="1.8"/>
+
+  <!-- Horizontal slider tracks representing session-level model, MCP, and skill controls. -->
+  <g stroke="url(#dss-icon-stroke)" stroke-width="2" stroke-linecap="round">
+    <line x1="9.5" y1="12" x2="26.5" y2="12"/>
+    <line x1="9.5" y1="18" x2="26.5" y2="18"/>
+    <line x1="9.5" y1="24" x2="26.5" y2="24"/>
+  </g>
+
+  <!-- Crisp tuning knobs with subtle tinted fills for instant recognition at 16–36px. -->
+  <circle cx="14.5" cy="12" r="2.75" fill="#38BDF8" stroke="url(#dss-icon-stroke)" stroke-width="1.4"/>
+  <circle cx="22" cy="18" r="2.75" fill="#3B82F6" stroke="url(#dss-icon-stroke)" stroke-width="1.4"/>
+  <circle cx="16.5" cy="24" r="2.75" fill="#6366F1" stroke="url(#dss-icon-stroke)" stroke-width="1.4"/>
+</svg>

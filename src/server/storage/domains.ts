@@ -87,8 +87,8 @@ function defineDomain(spec: StorageDomainSpec): StorageDomainSpec {
     }
   }
   const globalSchema = spec.global?.schema as
-    { safeParse?: (value: unknown) => { success: boolean } } | undefined
-  if (globalSchema && globalSchema.safeParse?.(null).success) {
+    { safeParse(value: unknown): { success: boolean } } | undefined
+  if (globalSchema && globalSchema.safeParse(null).success) {
     throw new Error(
       `domain '${spec.name}' global schema must not accept null: null is the medium's "never written" sentinel, so a stored null could not round-trip`,
     )
@@ -108,14 +108,14 @@ const settingsRecord = z.looseObject({
 /**
  * One MCP server record.
  *
- * `transport` stays `z.string()` at the storage boundary so historical records
- * saved under removed spellings (`sse`, `streamable-http-or-sse`) load cleanly
- * and surface a clear migration message instead of failing `open()`.
+ * `transport` is the closed two-value set the plugin writes; a record naming
+ * anything else is rejected at `open()` rather than read into a config no
+ * transport can mount.
  */
 const mcpServerRecord = z.looseObject({
   id: z.string(),
   name: z.string(),
-  transport: z.string(),
+  transport: z.enum(['stdio', 'streamable-http']),
 })
 
 /**
@@ -266,17 +266,7 @@ export async function openStores(ctx: Context): Promise<OpenStores> {
   const readMcpServers = (): McpServerStore => {
     const store: McpServerStore = { servers: {} }
     for (const [id, config] of serverTable.entries()) {
-      const detected: string | undefined = config.detectedTransport
-      if (
-        detected !== undefined &&
-        detected !== 'stdio' &&
-        detected !== 'streamable-http'
-      ) {
-        const { detectedTransport: _legacy, ...rest } = config
-        store.servers[id] = rest
-      } else {
-        store.servers[id] = config
-      }
+      store.servers[id] = config
     }
     return store
   }

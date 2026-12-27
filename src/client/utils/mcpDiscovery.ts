@@ -10,6 +10,7 @@ import type {
   GlobalMcpServerConfig,
   McpDiscoveredTool,
   McpServerInfo,
+  McpServerView,
 } from '../types/index.ts'
 import { listsFromResponse, type McpPrimitiveLists } from './mcpPrimitives.ts'
 
@@ -17,6 +18,9 @@ import { listsFromResponse, type McpPrimitiveLists } from './mcpPrimitives.ts'
 export interface McpDiscovery {
   tools: McpDiscoveredTool[]
   lists: McpPrimitiveLists
+  /** Cached/probe tool count when supplied explicitly; falls back to `tools.length`. */
+  toolCount?: number
+  disabledToolCount?: number
   serverInfo?: McpServerInfo
   detectedTransport?: 'stdio' | 'streamable-http'
 }
@@ -33,45 +37,85 @@ export const EMPTY_DISCOVERY: McpDiscovery = { tools: [], lists: EMPTY_LISTS }
 /**
  * Normalize one probe or cache response into a discovery result.
  *
- * The single parser for every caller. `tools` is read from `toolDetails`
- * only: the old `tools`-as-number fallback described a projection this
- * endpoint never returns, and accepting it made two call sites disagree about
- * what the same response meant.
+ * `tools` is read from `toolDetails` (detail rows). Tool counts travel in the
+ * dedicated numeric fields `toolCount` / `disabledToolCount`; `tools` on a
+ * config record is a `string[]` of enabled/known names and is never treated
+ * as a number.
  *
  * @param payload - a raw probe or cache response.
  * @returns the normalized discovery; absent fields become empty arrays.
  */
 export function discoveryFromResponse(payload: unknown): McpDiscovery {
   const data = (payload ?? {}) as {
+    resourceDetails?: McpDiscovery['lists']['resources']
+    resourceTemplateDetails?: McpDiscovery['lists']['resourceTemplates']
+    promptDetails?: McpDiscovery['lists']['prompts']
+    capabilities?: McpDiscovery['lists']['capabilities']
     toolDetails?: unknown
+    toolCount?: unknown
+    disabledToolCount?: unknown
     serverInfo?: McpServerInfo
     detectedTransport?: 'stdio' | 'streamable-http'
   }
+  const tools = Array.isArray(data.toolDetails)
+    ? (data.toolDetails as McpDiscoveredTool[])
+    : []
+  const toolCount =
+    typeof data.toolCount === 'number' ? data.toolCount : tools.length
   return {
-    tools: Array.isArray(data.toolDetails)
-      ? (data.toolDetails as McpDiscoveredTool[])
-      : [],
-    lists: listsFromResponse(data as never),
-    serverInfo: data.serverInfo,
-    detectedTransport: data.detectedTransport,
+    tools,
+    lists: listsFromResponse(data),
+    toolCount,
+    ...(typeof data.disabledToolCount === 'number'
+      ? { disabledToolCount: data.disabledToolCount }
+      : {}),
+    ...(data.serverInfo ? { serverInfo: data.serverInfo } : {}),
+    ...(data.detectedTransport
+      ? { detectedTransport: data.detectedTransport }
+      : {}),
   }
 }
 
 /**
- * The server-list fields one discovery implies.
+ * Project any server record or list row into a clean `McpServerView` with
+ * `toolCount` / `disabledToolCount` populated from the count fields or arrays.
+ */
+export function toMcpServerView(
+  server: GlobalMcpServerConfig | McpServerView,
+): McpServerView {
+  const { tools, disabledTools, ...rest } = server as GlobalMcpServerConfig
+  const view = server as McpServerView
+  const toolCount =
+    view.toolCount ?? tools?.length ?? rest.toolDetails?.length ?? undefined
+  const disabledToolCount =
+    view.disabledToolCount ?? disabledTools?.length ?? undefined
+  return {
+    ...rest,
+    ...(toolCount !== undefined ? { toolCount } : {}),
+    ...(disabledToolCount !== undefined ? { disabledToolCount } : {}),
+  }
+}
+
+/**
+ * The server-list view patch one discovery implies (`Partial<McpServerView>`).
  *
  * The single field table: the global tab and the session page both apply this
- * patch, so a newly discovered primitive cannot reach one and miss the other.
- * `capabilities` rides in the lists because an empty list alone cannot say
- * whether a server declares a primitive at all.
+ * patch. It writes `toolCount` (never a numeric `tools`), and omits fields that
+ * the discovery does not know so spreading it cannot erase an existing count.
+ * Detail arrays are included because probe responses carry them; list cards
+ * that only read counts ignore them.
  */
 export function serverPatch(
   discovery: McpDiscovery,
-): Partial<GlobalMcpServerConfig> {
+): Partial<McpServerView> & Partial<GlobalMcpServerConfig> {
   const { lists } = discovery
+  const toolCount = discovery.toolCount ?? discovery.tools.length
   return {
     toolDetails: discovery.tools,
-    tools: discovery.tools.length,
+    toolCount,
+    ...(discovery.disabledToolCount !== undefined
+      ? { disabledToolCount: discovery.disabledToolCount }
+      : {}),
     resourceDetails: lists.resources,
     resourceTemplateDetails: lists.resourceTemplates,
     promptDetails: lists.prompts,
