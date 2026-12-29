@@ -33,9 +33,9 @@ export function registerMcpPolicyProjection(
   )
   projection.start()
 
-  ctx.on('agent/created', async ({ agent }: { agent: Agent }) => {
+  ctx.on('agent/created', ({ agent }: { agent: Agent }) => {
     try {
-      await projection.applyToAgent(agent)
+      projection.applyToAgent(agent)
     } catch (err: unknown) {
       // Never let policy installation break agent creation.
       console.warn(

@@ -121,7 +121,7 @@ async function resolveDisplayPolicy(
   if (!store) {
     return { disabledModel: new Set(), disabledUser: new Set() }
   }
-  const workspaceId = await resolveWorkspaceForSession(ctx, sessionId)
+  const workspaceId = resolveWorkspaceForSession(ctx, sessionId)
   const effective = resolveEffectiveSkills(store, sessionId, workspaceId)
   return {
     disabledModel: new Set(effective.effectiveDisabledModelSkills ?? []),

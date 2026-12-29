@@ -89,7 +89,7 @@ export class SkillPolicyProjection {
     if (!skills) return
 
     const sessionId = resolveAgentSessionId(agent, this.ctx)
-    const workspaceId = await resolveWorkspaceForSession(this.ctx, sessionId)
+    const workspaceId = resolveWorkspaceForSession(this.ctx, sessionId)
     const effective = resolveEffectiveSkills(
       this.getSessionSettingsStore(),
       sessionId,

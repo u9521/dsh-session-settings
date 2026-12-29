@@ -49,6 +49,33 @@ function mount(ctx: Context, stores: OpenStores): void {
   const policyBus = new PolicyBus()
   const invalidatePolicies = () => policyBus.invalidate()
 
+  // DSH attaches a newly created or forked session to its workspace AFTER
+  // `agent/created` has settled: `workspace.attachSession(sessionId)` is a
+  // separate durable write. `WorkspaceEntity.mutate()` emits `domain/changed`
+  // from inside `table().update()` but only assigns `this.record = next` after
+  // that call's several async/then layers drain, so a `queueMicrotask` would
+  // still read the stale membership. `setImmediate` runs after the current
+  // microtask queue is empty (observing the committed record) and coalesces
+  // every workspace write from the same turn into one invalidation.
+  let pendingWorkspaceSync: ReturnType<typeof setImmediate> | undefined
+  ctx.on('domain/changed', (change) => {
+    if (change.domain !== 'workspace' || change.table !== 'workspaces') return
+    if (pendingWorkspaceSync) return
+    pendingWorkspaceSync = setImmediate(() => {
+      pendingWorkspaceSync = undefined
+      invalidatePolicies()
+    })
+  })
+  ctx.effect(
+    () => () => {
+      if (pendingWorkspaceSync) {
+        clearImmediate(pendingWorkspaceSync)
+        pendingWorkspaceSync = undefined
+      }
+    },
+    'session-settings: workspace change sync',
+  )
+
   // Registered BEFORE all per-agent policy interceptors (`agent/created` is
   // serial) so a forked child's copied settings are in the store when MCP,
   // sandbox, skills, and subagent-model projections initialize for it.
@@ -81,24 +108,29 @@ function mount(ctx: Context, stores: OpenStores): void {
     getSessionSettingsStore,
   )
 
+  const subagentModelInterceptor = registerSubagentModelInterceptor(
+    ctx,
+    getSessionSettingsStore,
+  )
+
   // One invalidation seam for every policy surface. Registration order is the
   // contract: the manager syncs first (a mount or unmount changes the tool set),
-  // then the three projections re-install their declarations against it.
+  // then the four projections re-install their declarations against it.
   policyBus.subscribe('mcp-manager', () => mcpManager.syncAll())
   policyBus.subscribe('mcp-projection', () =>
     mcpPolicyProjection.notifyPolicyChanged(),
   )
-  policyBus.subscribe('sandbox-projection', () => {
-    // Re-registration walks the live sessions and re-reads the settings ladder,
-    // so it is async; the bus is synchronous and must not await one surface
-    // while the others wait.
-    void sandboxInterceptor.notifyPolicyChanged().catch(() => {})
-  })
+  policyBus.subscribe('sandbox-projection', () =>
+    sandboxInterceptor.notifyPolicyChanged(),
+  )
   policyBus.subscribe('skill-projection', () => {
     // Re-registration loads skill bodies, so it is async; the bus is
     // synchronous and must not await one surface while the others wait.
     void skillPolicyProjection.notifyPolicyChanged().catch(() => {})
   })
+  policyBus.subscribe('subagent-model-projection', () =>
+    subagentModelInterceptor.notifyPolicyChanged(),
+  )
 
   const connection = ctx.connection
 
@@ -154,9 +186,6 @@ function mount(ctx: Context, stores: OpenStores): void {
   ctx.effect(() => {
     return () => mcpManager.dispose()
   }, 'session-settings: mcpManager')
-
-  // Register domain interceptors
-  registerSubagentModelInterceptor(ctx, getSessionSettingsStore)
 }
 // Domain Exports
 export * from '../types.ts'

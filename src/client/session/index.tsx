@@ -113,10 +113,6 @@ export function SessionSettingsViewPage(props: ClientPageProps) {
   const globalConfig = settings.layers.global
   const currentWorkspaceId = settings.workspaceId
 
-  const effectiveGeneral = settings.effective('general') as {
-    mode: SettingsMode
-    copyConfigOnFork: boolean
-  }
   const effectiveSandbox = settings.effective('sandbox') as SessionSandboxConfig
   const effectiveSkills = settings.effective('skills') as SessionSkillsConfig
   const effectiveMcp = settings.effective('mcp') as SessionMcpConfig
@@ -620,7 +616,6 @@ export function SessionSettingsViewPage(props: ClientPageProps) {
       id: 'general',
       label: t('sessionSettings.nav.generalTitle'),
       icon: <IconSettings size={14} />,
-      dot: effectiveGeneral.copyConfigOnFork ? 'active' : 'neutral',
     },
     {
       id: 'model',

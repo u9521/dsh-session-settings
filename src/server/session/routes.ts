@@ -125,7 +125,7 @@ export function registerSessionSettingsRoutes(
         // A New-Session page has no session id yet, so the caller may name the
         // workspace directly; a real session always resolves its own workspace.
         const queryWorkspaceId =
-          (await resolveWorkspaceForSession(ctx, querySessionId)) ??
+          resolveWorkspaceForSession(ctx, querySessionId) ??
           query.get('workspaceId') ??
           undefined
 
@@ -202,7 +202,7 @@ export function registerSessionSettingsRoutes(
     // A session-less save names its workspace explicitly; a session-scoped one
     // resolves it from the session itself.
     const targetWorkspaceId =
-      (await resolveWorkspaceForSession(ctx, targetSessionId)) ??
+      resolveWorkspaceForSession(ctx, targetSessionId) ??
       (typeof parsed.workspaceId === 'string' && parsed.workspaceId
         ? parsed.workspaceId
         : undefined)

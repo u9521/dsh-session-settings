@@ -1191,6 +1191,29 @@ export interface WorkspaceRecordLike {
 
 export interface WorkspaceRegistryService {
   list(): readonly WorkspaceRecordLike[]
+  /**
+   * Synchronous cache read: the workspace accounting for this session, if any.
+   *
+   * Membership is maintained by the host's durable workspace write chain; a
+   * newly created or forked session is attached only after its `agent/created`
+   * has already settled, so callers must treat `undefined` as "not attached yet"
+   * and re-resolve when the workspace domain changes.
+   */
+  resolveBySession(sessionId: string): WorkspaceRecordLike | undefined
+}
+
+/**
+ * One durable storage-domain write, emitted after backend durability.
+ *
+ * Structural copy of the host's `DomainChanged` so the server half can listen
+ * to `domain/changed` without taking a value dependency on a host package.
+ */
+export interface DomainChangedEvent {
+  readonly domain: string
+  readonly table: string
+  readonly key: string
+  readonly operation: 'put' | 'deleted'
+  readonly value?: unknown
 }
 
 // --------------------------------------------------------------------------
@@ -1431,6 +1454,9 @@ declare module '@deepseek-ai/cordis' {
      * observes every change, not just its own scope's.
      */
     'tools/change'(): void
+
+    /** One durable storage-domain write, emitted after backend durability. */
+    'domain/changed'(change: DomainChangedEvent): void
 
     'agent/created'(payload: {
       agent: Agent

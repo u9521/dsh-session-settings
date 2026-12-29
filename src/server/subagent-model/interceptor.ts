@@ -141,17 +141,24 @@ interface PreStepPayload {
   agent: Agent
 }
 
+export interface SubagentModelInterceptor {
+  /** Re-apply restrictions and forced routes after a policy invalidation. */
+  notifyPolicyChanged(): void
+}
+
 export function registerSubagentModelInterceptor(
   ctx: Context,
   getSessionSettingsStore: () => SessionSettingsStore,
-): void {
+): SubagentModelInterceptor {
   /** Effective subagent-model settings for the session an Agent belongs to. */
-  const configFor = async (agent?: Agent): Promise<SubagentModelConfig> =>
-    resolveEffectiveSubagentModel(
+  const configFor = (agent?: Agent): SubagentModelConfig => {
+    const sessionId = resolveAgentSessionId(agent, ctx)
+    return resolveEffectiveSubagentModel(
       getSessionSettingsStore(),
-      resolveAgentSessionId(agent, ctx),
-      await resolveWorkspaceForSession(ctx, resolveAgentSessionId(agent, ctx)),
+      sessionId,
+      resolveWorkspaceForSession(ctx, sessionId),
     )
+  }
 
   /**
    * The route this interceptor must force onto a child, or `undefined` to leave
@@ -161,12 +168,10 @@ export function registerSubagentModelInterceptor(
    * unless the user opted in through `overrideForkModel`. In forced mode the
    * child's own choice is overridden; otherwise an explicit child route wins.
    */
-  const forcedRouteFor = async (
-    agent?: Agent,
-  ): Promise<SubagentModelTarget | undefined> => {
+  const forcedRouteFor = (agent?: Agent): SubagentModelTarget | undefined => {
     if (agent?.session?.header?.origin !== 'subagent') return undefined
 
-    const config = await configFor(agent)
+    const config = configFor(agent)
     if (isForkSubagent(agent) && config.overrideForkModel !== true) {
       return undefined
     }
@@ -183,11 +188,100 @@ export function registerSubagentModelInterceptor(
   }
 
   /** Record the forced route when the child has one. */
-  const applyForcedRoute = async (agent?: Agent): Promise<void> => {
+  const applyForcedRoute = (agent?: Agent): void => {
     if (!agent) return
-    const target = await forcedRouteFor(agent)
+    const target = forcedRouteFor(agent)
     if (target) applyRoute(agent, target)
   }
+
+  /**
+   * Tracked live Agents -> the currently installed `list_subagent_models`
+   * restriction disposer (or `undefined` when none is installed).
+   *
+   * Map membership is what marks an Agent as tracked, so an Agent that needs no
+   * restriction still receives later policy updates.
+   */
+  const tracked = new Map<Agent, (() => void) | undefined>()
+
+  /**
+   * Make one Agent's restriction match the current policy, idempotently.
+   *
+   * A workspace attachment can land after `agent/created`, and a mid-session
+   * `allowAgentSelectModel` edit can flip either way; the policy bus calls this
+   * again after every invalidation.
+   */
+  const syncRestriction = (agent: Agent): void => {
+    const shouldRestrict = configFor(agent).allowAgentSelectModel === false
+    const disposeRestrict = tracked.get(agent)
+
+    if (shouldRestrict) {
+      if (disposeRestrict) return
+      // The agent's own scope, not the plugin's: a restriction declared here
+      // applies to this child alone and unwinds with its context. `agent.ctx`
+      // is an external fiber without this plugin's inject declarations, so
+      // direct service property reads throw under Cordis 4.3; use .get().
+      const agentTools = agent.ctx.get('tools')
+      if (!agentTools) return
+      try {
+        tracked.set(
+          agent,
+          agentTools.restrict({ deny: ['list_subagent_models'] }),
+        )
+      } catch (err: unknown) {
+        console.warn(
+          '[session-settings] [SUBAGENT-MODEL] restrict() rejected the model-selection restriction:',
+          err instanceof Error ? err.message : String(err),
+        )
+      }
+      return
+    }
+
+    if (!disposeRestrict) return
+    tracked.set(agent, undefined)
+    try {
+      disposeRestrict()
+    } catch {
+      // Disposal is best-effort; the Agent's scope unwinds with it.
+    }
+  }
+
+  /** Register an Agent and bring its route and restriction up to date. */
+  const track = (agent: Agent): void => {
+    if (!tracked.has(agent)) tracked.set(agent, undefined)
+    applyForcedRoute(agent)
+    syncRestriction(agent)
+  }
+
+  /** Drop one Agent's bookkeeping and release its restriction. */
+  const release = (agent: Agent): void => {
+    const disposeRestrict = tracked.get(agent)
+    tracked.delete(agent)
+    if (!disposeRestrict) return
+    try {
+      disposeRestrict()
+    } catch {
+      // The Agent's scope already unwinds on disposal.
+    }
+  }
+
+  // Cover Agents that existed before this plugin mounted.
+  for (const session of ctx.sessions.list()) {
+    const agent = ctx.agents.get(session.id)
+    if (!agent) continue
+    try {
+      track(agent)
+    } catch {
+      // One Agent's failure must not strand the others.
+    }
+  }
+
+  ctx.effect(
+    () => () => {
+      for (const agent of Array.from(tracked.keys())) release(agent)
+      tracked.clear()
+    },
+    'session-settings: subagent-model restrictions',
+  )
 
   // 1. Enforcement: hide the model-selection surface from the child while the
   //    session forbids it from choosing.
@@ -198,17 +292,21 @@ export function registerSubagentModelInterceptor(
   //    from the registry AFTER the waterfall, so an assembly never carries a
   //    tool list to rewrite. The registry's own scope layer is the seam that
   //    survives, and it is per-agent, which is exactly the granularity wanted.
-  ctx.on('agent/created', async ({ agent }) => {
+  ctx.on('agent/created', ({ agent }) => {
     if (!agent) return
-    await applyForcedRoute(agent)
+    try {
+      track(agent)
+    } catch (err: unknown) {
+      // Never let policy installation break agent creation.
+      console.warn(
+        '[session-settings] [SUBAGENT-MODEL] Failed to install policy for agent; continuing without it:',
+        err instanceof Error ? err.message : String(err),
+      )
+    }
+  })
 
-    const config = await configFor(agent)
-    if (config.allowAgentSelectModel !== false) return
-    // The agent's own scope, not the plugin's: a restriction declared here
-    // applies to this child alone and unwinds with its context.
-    const agentTools = agent.ctx.get('tools')
-    if (!agentTools) return
-    agentTools.restrict({ deny: ['list_subagent_models'] })
+  ctx.on('agent/disposed', ({ agent }: { agent: Agent }) => {
+    release(agent)
   })
 
   // 2. Keep the recorded route current when the setting changes mid-session.
@@ -225,9 +323,22 @@ export function registerSubagentModelInterceptor(
       { agent }: PreStepPayload,
       next: () => Promise<unknown>,
     ): Promise<unknown> => {
-      await applyForcedRoute(agent)
+      applyForcedRoute(agent)
       return next()
     },
     { prepend: true },
   )
+
+  return {
+    notifyPolicyChanged(): void {
+      for (const agent of Array.from(tracked.keys())) {
+        try {
+          syncRestriction(agent)
+          applyForcedRoute(agent)
+        } catch {
+          // One Agent's failure must not block the others.
+        }
+      }
+    },
+  }
 }

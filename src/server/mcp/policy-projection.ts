@@ -27,13 +27,6 @@ const RESOURCE_TOOLS = new Set([
 /** Prompt section owned by `@deepseek-ai/dsh-mcp-resources` listing addressable servers. */
 const RESOURCE_SERVERS_SECTION = 'mcp-resource-servers'
 
-/**
- * How many times a session's workspace may be re-resolved before we accept that
- * it has none. A session created before the workspace registry indexed it would
- * otherwise stay pinned to the global layer for its whole life.
- */
-const MAX_WORKSPACE_RESOLVE_RETRIES = 5
-
 /** Prompt section carrying one server's attributed instructions, owned by the official client. */
 function instructionsSectionName(serverId: string): string {
   return `mcp:${serverId}`
@@ -89,17 +82,6 @@ export class McpPolicyProjection {
 
   /** sessionId -> resolved policy. Keyed by the ROOT session so children share it. */
   private readonly policies = new Map<string, McpPolicy>()
-  /**
-   * sessionId -> the workspace its policy was resolved against.
-   *
-   * Kept OUTSIDE `policies` so dropping the cache recomputes with the SAME
-   * workspace. `resolveWorkspaceForSession` is async while the execution guard
-   * must read a policy synchronously, so the answer is remembered rather than
-   * re-derived — re-deriving silently passed `undefined`, i.e. the global layer.
-   */
-  private readonly policyWorkspace = new Map<string, string | undefined>()
-  /** sessionId -> bounded re-resolution attempts for a not-yet-indexed workspace. */
-  private readonly workspaceRetries = new Map<string, number>()
   private readonly projections = new Map<Agent, AgentProjection>()
   /** Guards against re-entrancy while a repaint may itself emit `tools/change`. */
   private repainting = false
@@ -141,24 +123,14 @@ export class McpPolicyProjection {
   /**
    * Apply the policy for one newly created agent.
    *
-   * Awaited by the `agent/created` listener so the restriction and section
+   * Called by the `agent/created` listener so the restriction and section
    * shadows exist before the agent's first prompt assembly. Mounting is
    * deliberately NOT awaited: a slow or unreachable stdio server must not delay
    * agent creation, and the `tools/change` repaint installs the restriction over
    * its tools as soon as they register.
    */
-  public async applyToAgent(agent: Agent): Promise<void> {
+  public applyToAgent(agent: Agent): void {
     const sessionId = this.sessionIdOf(agent)
-    const workspaceId = await resolveWorkspaceForSession(this.ctx, sessionId)
-
-    if (sessionId) {
-      // Remember the workspace BEFORE the policy so a later recompute (which
-      // cannot await) resolves against the same layer.
-      this.policyWorkspace.set(sessionId, workspaceId)
-      this.workspaceRetries.delete(sessionId)
-      this.policies.set(sessionId, this.computePolicy(sessionId, workspaceId))
-    }
-
     const policy = this.policyFor(sessionId)
     // agent.ctx is an external fiber without this plugin's inject declarations,
     // so direct service property reads throw under Cordis 4.3; use .get().
@@ -180,8 +152,6 @@ export class McpPolicyProjection {
       if (this.sessionIdOf(other) === sessionId) return
     }
     this.policies.delete(sessionId)
-    this.policyWorkspace.delete(sessionId)
-    this.workspaceRetries.delete(sessionId)
   }
 
   /**
@@ -194,7 +164,6 @@ export class McpPolicyProjection {
    */
   public async ensureMountedFor(agent?: Agent): Promise<void> {
     const sessionId = this.sessionIdOf(agent)
-    await this.retryWorkspaceResolution(sessionId)
     const policy = this.policyFor(sessionId)
     const ids = Array.from(policy.enabledServerIds)
     if (ids.length === 0) return
@@ -203,29 +172,6 @@ export class McpPolicyProjection {
     } catch {
       // Mount failures are reported through the manager's own status bookkeeping.
     }
-  }
-
-  /**
-   * Re-resolve a workspace that was not indexed when the agent was created.
-   *
-   * `agent/created` can run before `workspaceRegistry` knows the session, and a
-   * policy computed then is pinned to the global layer forever. Bounded so a
-   * session that genuinely has no workspace stops costing an async lookup.
-   */
-  private async retryWorkspaceResolution(sessionId?: string): Promise<void> {
-    if (!sessionId) return
-    if (this.policyWorkspace.get(sessionId) !== undefined) return
-
-    const attempts = this.workspaceRetries.get(sessionId) ?? 0
-    if (attempts >= MAX_WORKSPACE_RESOLVE_RETRIES) return
-    this.workspaceRetries.set(sessionId, attempts + 1)
-
-    const workspaceId = await resolveWorkspaceForSession(this.ctx, sessionId)
-    if (!workspaceId) return
-
-    this.policyWorkspace.set(sessionId, workspaceId)
-    // Recompute every live agent's declarations against the corrected layer.
-    this.notifyPolicyChanged()
   }
 
   /**
@@ -443,9 +389,14 @@ export class McpPolicyProjection {
     const cached = this.policies.get(sessionId)
     if (cached) return cached
 
-    // A cache miss must reuse the remembered workspace: re-deriving it is
-    // impossible here (async) and `undefined` would silently mean the global layer.
-    return this.computePolicy(sessionId, this.policyWorkspace.get(sessionId))
+    // Workspace resolution is a synchronous cache read; the `domain/changed`
+    // listener clears this cache once a late workspace attachment lands.
+    const policy = this.computePolicy(
+      sessionId,
+      resolveWorkspaceForSession(this.ctx, sessionId),
+    )
+    this.policies.set(sessionId, policy)
+    return policy
   }
 
   private computePolicy(sessionId?: string, workspaceId?: string): McpPolicy {

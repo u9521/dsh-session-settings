@@ -207,7 +207,7 @@ export function registerForkConfigCopy(
       if (!sourceId || sourceId === childId) return
 
       const store = options.getSessionSettingsStore()
-      const sourceWorkspaceId = await resolveWorkspaceForSession(ctx, sourceId)
+      const sourceWorkspaceId = resolveWorkspaceForSession(ctx, sourceId)
       const effectiveGeneral = resolveEffectiveGeneralForSession(
         store,
         sourceId,

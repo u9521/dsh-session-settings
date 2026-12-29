@@ -8,7 +8,10 @@ import type {
   SessionSettingsStore,
 } from '../../types.ts'
 import { resolveEffectiveSandbox } from '../session/storage.ts'
-import { resolveWorkspaceForSession } from '../session/resolution.ts'
+import {
+  resolveRootSessionId,
+  resolveWorkspaceForSession,
+} from '../session/resolution.ts'
 import { resolveAllowSet, type ResolvedAllowRoot } from './paths.ts'
 
 /**
@@ -32,7 +35,11 @@ import { resolveAllowSet, type ResolvedAllowRoot } from './paths.ts'
  *   takes effect on the next resolution with no invalidation seam.
  * - Isolation is the host's. A grant belongs to one Session object, so a
  *   subagent Session and an agentless call cannot inherit the root session's
- *   grants by id the way an id-keyed cache could.
+ *   grants by id the way an id-keyed cache could. A subagent therefore does
+ *   NOT inherit its parent's session-level allow list, but it DOES resolve the
+ *   workspace layer through its root session (whose id owns the workspace
+ *   membership), so workspace-level and global extra writable directories are
+ *   still inherited.
  *
  * Registrations are runtime-only and must be repeated after a resume or fork,
  * which is why they are installed from `agent/created` (a fresh Agent, whether
@@ -51,9 +58,9 @@ interface SessionGrants {
    * The same directories as resolved entries, descriptions included.
    *
    * Kept here rather than rebuilt while rendering the prompt: a context text
-   * provider is SYNCHRONOUS, and resolving the settings ladder for a session is
-   * async (it may have to read the workspace registry). This is the same data
-   * the installation pass already computed.
+   * provider is SYNCHRONOUS, so it reads this snapshot rather than resolving
+   * the settings ladder itself. This is the same data the installation pass
+   * already computed.
    */
   described: ResolvedAllowRoot[]
   /** Configured entries dropped at the last installation, for the panel. */
@@ -99,7 +106,7 @@ export class SandboxInterceptor {
   /** Register the per-session grant bookkeeping and the prompt contribution. */
   public start(): void {
     // Cover Agents created before this plugin mounted.
-    void this.applyToLiveSessions().catch(() => {})
+    this.applyToLiveSessions()
     this.ctx.effect(
       () => () => this.releaseAll(),
       'session-settings: sandbox writable roots',
@@ -118,15 +125,21 @@ export class SandboxInterceptor {
    * @param session - the exact live Session the grants apply to.
    * @param workspaceRoot - the session's workspace boundary, for `.` resolution.
    */
-  public async applyForSession(
+  public applyForSession(
     session: Session | undefined,
     workspaceRoot: string,
-  ): Promise<void> {
+  ): void {
     if (!session) return
     const service = this.ctx.sandboxPolicy
 
+    // Session-level grants stay keyed by the exact session: a subagent must
+    // not inherit the parent session's temporary allow list. The workspace
+    // layer is still inherited, because a subagent's own id is never in a
+    // workspace's `sessionIds`; its root session's membership is.
     const sessionId = session.id
-    const workspaceId = await resolveWorkspaceForSession(this.ctx, sessionId)
+    const workspaceOwnerId =
+      resolveRootSessionId(this.ctx, session) ?? sessionId
+    const workspaceId = resolveWorkspaceForSession(this.ctx, workspaceOwnerId)
     const { allow } = resolveEffectiveSandbox(
       this.getSessionSettingsStore(),
       sessionId,
@@ -266,9 +279,9 @@ export class SandboxInterceptor {
     return this.grants.get(session)?.skipped ?? []
   }
 
-  /** Re-apply grants for every live Session after a settings change. */
-  public notifyPolicyChanged(): Promise<void> {
-    return this.applyToLiveSessions()
+  /** Re-apply grants for every live Session after a settings or workspace change. */
+  public notifyPolicyChanged(): void {
+    this.applyToLiveSessions()
   }
 
   /**
@@ -280,12 +293,12 @@ export class SandboxInterceptor {
    * forever. The store hands back the same Session objects its callers pass to
    * `resolve()`, which is the key the host registers against.
    */
-  private async applyToLiveSessions(): Promise<void> {
+  private applyToLiveSessions(): void {
     const sessions = this.ctx.sessions
     for (const session of sessions.list()) {
       const workspaceRoot = session.header.cwd ?? process.cwd()
       try {
-        await this.applyForSession(session, workspaceRoot)
+        this.applyForSession(session, workspaceRoot)
       } catch {
         // One Session's resolution failing must not strand the others.
       }
@@ -374,10 +387,10 @@ export function registerSandboxInterceptor(
   // by object, so re-registering here is what makes grants survive a resume.
   // `agent/created` is serial and holds queued input until listeners settle, so
   // the grants exist before the Agent's first confined call.
-  ctx.on('agent/created', async ({ agent }: { agent: Agent }) => {
+  ctx.on('agent/created', ({ agent }: { agent: Agent }) => {
     try {
       const workspaceRoot = agent.session.header.cwd ?? process.cwd()
-      await interceptor.applyForSession(agent.session, workspaceRoot)
+      interceptor.applyForSession(agent.session, workspaceRoot)
     } catch {
       // A resolution problem must never fail agent creation; the next settings
       // change or assembly retries.

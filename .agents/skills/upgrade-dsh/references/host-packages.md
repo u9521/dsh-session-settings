@@ -27,7 +27,7 @@
 | `sessions` | `list`、`get` | 枚举活会话以重装授权 |
 | `sessionData` | `create`（只读旁路观测） | 记录普通 fork 的 `parentSource.sessionId` 供 `agent/created` 自动复制配置 |
 | `sessionPersistence` | `stat` | 会话体积与持久化状态 |
-| `workspaceRegistry` | `list` | 设置阶梯的 workspace 层（仅按 `sessionIds` 归属） |
+| `workspaceRegistry` | `list`、`resolveBySession` | 设置阶梯的 workspace 层（同步按会话归属解析，无 `resolveByPath` 兜底） |
 | `locale` | `register`、`bind`、`subscribe`、`getLocale`、`getSnapshot` | 中英文文案与热切换快照 |
 | `slots` | `register`、`inject` | 浏览器侧插槽（`plugins.bundle.config`、`conversation.view`） |
 | `remote` | `models.catalog()` | 客户端模型目录（需注入 `remote:models`） |
@@ -36,7 +36,7 @@
 
 ## 监听的事件
 
-`agent/created`（装授权与子代理路由）、`agent/disposed`（撤授权）、`agent/pre-step`（重录强制路由）、`tools/change`（重算 MCP 投影）、`system-prompt/assemble`（冷启动 MCP 挂载）。
+`agent/created`（装授权与子代理路由）、`agent/disposed`（撤授权）、`agent/pre-step`（重录强制路由）、`tools/change`（重算 MCP 投影）、`system-prompt/assemble`（冷启动 MCP 挂载）、`domain/changed`（`workspace`/`workspaces`，`setImmediate` 去抖后重同步四域投影）。
 
 ## 怎么核对新增/变化
 
